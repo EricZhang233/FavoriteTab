@@ -1,0 +1,45 @@
+name: FavoriteTab-VerifyEdge
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: edge-store
+    timeout-minutes: 3
+    steps:
+      - name: Check Edge credentials with read-only status requests
+        env:
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { randomUUID } from 'node:crypto';
+          const { EDGE_PRODUCT_ID: product, EDGE_CLIENT_ID: client, EDGE_API_KEY: key } = process.env;
+          if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(product ?? '')) throw Error('Invalid product GUID');
+          if (![client, key].every(value => value && /^[!-~]+$/.test(value))) throw Error('Missing credential or unexpected whitespace');
+          console.log('Product GUID format OK. Both credentials present.');
+          const endpoint = 'https://api.addons.microsoftedge.microsoft.com/v1/products/' + product +
+              '/submissions/draft/package/operations/' + randomUUID();
+          async function status(headers) {
+              try {
+                  const result = await fetch(endpoint, {
+                      method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(30000)
+                  });
+                  await result.body?.cancel();
+                  return result.status;
+              } catch {
+                  throw Error('Could not query Edge status');
+              }
+          }
+          const control = await status({});
+          console.log('Without credentials: HTTP ' + control);
+          const actual = await status({ Authorization: 'ApiKey ' + key, 'X-ClientID': client });
+          console.log('With credentials: HTTP ' + actual);
+          if ([401, 403].includes(actual)) throw Error('Edge denied access. Verify the API key and client ID.');
+          if (![401, 403].includes(control) || actual !== 404) throw Error('Authentication check inconclusive');
+          console.log('Authentication response changed as expected for a nonexistent operation. Product ownership and publishing access remain unverified.');
+          JS

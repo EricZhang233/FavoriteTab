@@ -215,4 +215,5 @@ test('row window stays bounded in a long masonry column', () => {
     assert.deepEqual(visibleRange(0, 50000, 800), [0, 50]);
     assert.deepEqual(visibleRange(-32000, 50000, 800), [975, 1050]);
     assert.deepEqual(visibleRange(4000, 50000, 800), [0, 0]);
+    assert.deepEqual(visibleRange(-32000, 50000, 760, 3), [992, 1032]);
 });

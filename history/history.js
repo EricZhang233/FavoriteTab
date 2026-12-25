@@ -129,9 +129,10 @@ export function placeGroups(cards, columns) {
     return Math.min(...ends) * 4;
 }
 
-export function visibleRange(top, length, height) {
-    const first = Math.min(length, Math.max(0, Math.floor((-height - top) / 32)));
-    return [first, Math.max(first, Math.min(length, Math.ceil((height * 2 - top) / 32)))];
+export function visibleRange(top, length, height, columns = 1) {
+    const buffer = height / columns;
+    const first = Math.min(length, Math.max(0, Math.floor((-buffer - top) / 32)));
+    return [first, Math.max(first, Math.min(length, Math.ceil((height + buffer - top) / 32)))];
 }
 
 export function createHistory() {
@@ -149,7 +150,7 @@ export function createHistory() {
         if (!settings || !cards.size) return;
         const offset = grid.getBoundingClientRect().top + 40;
         for (const card of cards.values()) {
-            const [first, end] = visibleRange(offset + card.top, card.entries.length, innerHeight);
+            const [first, end] = visibleRange(offset + card.top, card.entries.length, innerHeight, columns);
             if (card.first === first && card.end === end) continue;
             const focus = document.activeElement;
             if (focus && card.contains(focus)) continue;

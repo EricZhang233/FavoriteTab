@@ -35,8 +35,8 @@ jobs:
                   throw Error('Could not query Edge status');
               }
           }
-          const control = await status({});
-          console.log('Without credentials: HTTP ' + control);
+          const control = await status({ Authorization: 'ApiKey ' + randomUUID(), 'X-ClientID': client });
+          console.log('With invalid control key: HTTP ' + control);
           const actual = await status({ Authorization: 'ApiKey ' + key, 'X-ClientID': client });
           console.log('With credentials: HTTP ' + actual);
           if ([401, 403].includes(actual)) throw Error('Edge denied access. Verify the API key and client ID.');

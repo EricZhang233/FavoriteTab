@@ -1,0 +1,7 @@
+{
+    "name": "favoritetab",
+    "private": true,
+    "type": "module",
+    "scripts": { "test": "node --test tests/*.test.mjs", "test:browser": "node tests/browser.mjs" },
+    "devDependencies": { "fake-indexeddb": "6.2.4" }
+}

@@ -1,0 +1,18 @@
+FavoriteTab
+
+Runtime
+  Microsoft Edge with Manifest V3 and the APIs declared in manifest.json
+  No local server, build tool or desktop runtime required for normal use
+
+Development
+  Node.js 24 with npm
+  PowerShell 7 (pwsh.exe) for package verification
+  Existing Microsoft Edge profile named test for local browser regression
+
+GitHub Actions
+  windows-2025 for tagged builds and release tests
+  ubuntu-latest for GitHub release operations and Partner Center submissions
+  GitHub environment edge-store
+  GitHub environment edge-store-review (main branch only, required reviewer EricZhang233)
+  Required environment secrets EDGE_PRODUCT_ID, EDGE_CLIENT_ID, EDGE_API_KEY
+  See BUILDING.md for configuration and release gates

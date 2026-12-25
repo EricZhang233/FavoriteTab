@@ -1,0 +1,170 @@
+import { notify, commands, report, tr } from './shared/actions.js';
+import './shared/scrollbar.js';
+import { startClock } from './shared/clock.js';
+import { createManager } from './bookmarks/manager.js';
+import { observeSettings, saveSetting } from './shared/settings.js';
+import { createGrid } from './bookmarks/bookmarks.js';
+import { recordShown, whenShown } from './quotes/quote-recent.js';
+import { loadQuote, signature } from './quotes/quote-queue.js';
+import { quoteLineLimit } from './quotes/quote-layout.js';
+
+
+startClock(document.querySelector('#local-clock'));
+const grid = document.querySelector('#bookmarks');
+let updateHistory, historyModule;
+function scheduleHistory() {
+    if (updateHistory) return updateHistory(settings);
+    if (historyModule || !settings.historyEnabled) return;
+    historyModule = import('./history/history.js').then(({ createHistory }) => {
+        updateHistory = createHistory();
+        updateHistory(settings);
+    }).catch(error => report(error, tr('历史记录加载失败', 'Could not load history')));
+}
+
+const folders = createGrid(grid);
+const controls = createManager(grid, folders, refresh);
+let settings, nodes, quoteRequest, timer;
+let revision = 0;
+
+const quoteText = document.querySelector('#hitokoto-text');
+const lineProbe = document.querySelector('#quote-line-probe');
+function syncLineHeight() {
+    const height = lineProbe.getBoundingClientRect().height;
+    if (height > 0) quoteText.style.setProperty('--quote-line-height', height + 'px');
+}
+syncLineHeight();
+new ResizeObserver(() => requestAnimationFrame(syncLineHeight)).observe(lineProbe);
+function saveMetrics(values) {
+    chrome.storage.session.set(values).catch(error => console.warn('Session metrics', error));
+}
+let layoutWidth;
+new ResizeObserver(([entry]) => {
+    const width = entry.contentRect.width;
+    if (!width || layoutWidth === width) return;
+    layoutWidth = width;
+    const style = getComputedStyle(quoteText);
+    const font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+    saveMetrics({ quoteLayout: { width, font } });
+    if (settings && !fitsHeight(style)) requestAnimationFrame(() => showQuote(settings));
+}).observe(quoteText);
+
+function showQuote(config) {
+    updateQuote(config).catch(error => {
+        if (error.name !== 'AbortError') report(error, tr('一言加载失败', 'Quote unavailable'));
+    });
+}
+
+function fitsHeight(style = getComputedStyle(quoteText)) {
+    return quoteText.offsetHeight <= quoteLineLimit * parseFloat(style.lineHeight) + 1;
+}
+
+function fitsPage(value) {
+    const previous = quoteText.textContent;
+    quoteText.textContent = value;
+    const fits = fitsHeight();
+    quoteText.textContent = previous;
+    return fits;
+}
+
+let displayed;
+quoteText.addEventListener('contextmenu', event => {
+    const quote = displayed;
+    if (!quote || event.shiftKey) return;
+    commands(event, [
+        ['copy', tr('复制一言', 'Copy quote'), async () => {
+            await navigator.clipboard.writeText(quote.text);
+            notify(tr('已复制', 'Copied'));
+        }],
+        ['save', tr('收藏一言', 'Save quote'), async () => {
+            if (settings.quoteItems.some(item => item.type === 'custom' && item.text === quote.text)) {
+                return notify(tr('已在本地句子中', 'Already saved'));
+            }
+            if (quote.text.length > 500 || quote.source?.length > 120) throw Error('Quote exceeds storage limits');
+            const item = { id: crypto.randomUUID(), type: 'custom', text: quote.text, author: quote.source || '', enabled: true };
+            await saveSetting('quoteItems', [...settings.quoteItems, item], settings.quoteRevision);
+            notify(tr('已添加到本地句子', 'Saved as a local quote'));
+        }],
+    ]);
+});
+
+async function updateQuote(config) {
+    const started = performance.now();
+    displayed = null;
+    const source = config.hitokotoSource;
+    quoteRequest?.abort();
+    const request = quoteRequest = new AbortController();
+    const text = document.querySelector('#hitokoto-text');
+    const author = document.querySelector('#hitokoto-from');
+    const placeholder = '\u3000';
+    text.textContent = author.textContent = source === 'off' ? '' : placeholder;
+    if (source === 'off') return;
+    let provider, sourceId;
+    const quote = await loadQuote(request.signal, config, (value, key) => {
+        if (!fitsPage(value)) return false;
+        const item = config.quoteItems.find(candidate => signature(candidate) === key);
+        sourceId = item?.id;
+        provider = item?.type === 'api' ? item.title || new URL(item.url).hostname :
+            item?.type === 'builtin' ? item.id : '';
+        return true;
+    });
+    if (request.signal.aborted || !quote) return;
+    displayed = quote;
+    saveMetrics({ quoteReadyMs: Math.round(performance.now() - started) });
+    text.textContent = quote.text;
+    author.textContent = quote.source ? '—— ' + quote.source : placeholder;
+    whenShown(request.signal, () => {
+        if (fitsHeight()) recordShown(quote, provider, sourceId).catch(error => report(error, tr('未能保存一言显示记录', 'Could not save quote history')));
+    });
+}
+
+function render() {
+    if (!settings || !nodes) return;
+    const started = performance.now();
+    const visible = controls.view(nodes, settings.userLang);
+    folders.render(visible, settings);
+    saveMetrics({ bookmarkMetrics: {
+        count: visible.length, ms: +(performance.now() - started).toFixed(2),
+        ready: Math.round(performance.now()),
+    } });
+
+}
+
+async function refresh() {
+    const current = ++revision;
+    try {
+        const tree = await chrome.bookmarks.getTree();
+        if (current !== revision) return;
+        nodes = tree;
+        render();
+    } catch (error) {
+        if (nodes) report(error, tr('收藏刷新失败，仍显示上次结果', 'Refresh failed. Showing previous bookmarks.'));
+        else grid.textContent = '无法读取收藏夹 / Cannot load bookmarks';
+    }
+}
+
+const { onCreated, onRemoved, onChanged, onMoved, onChildrenReordered, onImportEnded } = chrome.bookmarks;
+for (const event of [onCreated, onRemoved, onChanged, onMoved, onChildrenReordered, onImportEnded]) {
+    event.addListener(() => {
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 100);
+    });
+}
+refresh();
+await observeSettings(next => {
+    const zh = next.userLang === 'zh';
+    document.documentElement.lang = zh ? 'zh-CN' : 'en';
+    const gear = document.querySelector('#settings-button');
+    gear.title = zh ? '设置' : 'Settings';
+    gear.setAttribute('aria-label', gear.title);
+    for (const link of document.querySelectorAll('.clock-link, #settings-button')) {
+        link.target = next.openInNewTab ? '_blank' : '_self';
+    }
+
+    if (settings?.hitokotoSource !== next.hitokotoSource || settings?.quoteItems !== next.quoteItems || settings?.quoteRevision !== next.quoteRevision) {
+        showQuote(next);
+    }
+    const redraw = settings?.userLang !== next.userLang || settings?.openInNewTab !== next.openInNewTab;
+    settings = next;
+    if (redraw) render();
+    scheduleHistory();
+}).catch(error => report(error, tr('无法读取扩展设置，请重新加载扩展。', 'Unable to read settings. Reload the extension.')));

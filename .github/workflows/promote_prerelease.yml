@@ -1,0 +1,40 @@
+name: FavoriteTab-PromotePrerelease
+on:
+  schedule:
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+  issues: read
+concurrency:
+  group: favoritetab-promotion
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      issues: read
+    outputs:
+      tag: ${{ steps.gate.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: gate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const {promote} = require('./.github/scripts/gate.cjs');
+            const tag = await promote(github, context.repo);
+            if (tag) core.setOutput('tag', tag);
+            else core.info('No eligible prerelease');
+  edge:
+    needs: promote
+    if: needs.promote.outputs.tag != ''
+    uses: ./.github/workflows/edge_store.yml
+    with:
+      tag: ${{ needs.promote.outputs.tag }}

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FavoriteTab 设置</title>
+    <link rel="icon" type="image/png" href="assets/icon-32.png">
+    <link rel="stylesheet" href="settings/settings-page.css">
+    <script type="module" src="settings/settings-page.js"></script>
+</head>
+<body>
+<header>
+    <a href="newtab.html" aria-label="返回新标签页"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
+    <button id="nav-toggle" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <span data-en="Navigation">导航菜单</span>
+    </button>
+    <span id="settings-caption" data-en="FavoriteTab settings">FavoriteTab 设置</span>
+</header>
+<div id="nav-dismiss" hidden></div>
+<aside id="sidebar">
+    <div class="brand">
+        <img src="assets/icon.png" alt="" width="56" height="56">
+        <div><strong>FavoriteTab</strong><div id="version"></div></div>
+    </div>
+    <nav>
+        <a href="#general"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/></svg><span data-en="General">常规</span></a>
+        <a href="#bookmarks"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span data-en="Bookmarks">收藏夹</span></a>
+        <a href="#sources"><svg viewBox="0 0 24 24"><path d="M3 6h7v7l-4 5H3l3-6H3zm11 0h7v7l-4 5h-3l3-6h-3z"/></svg><span data-en="Quotes and sources">一言与来源</span></a>
+        <a href="#transfer"><svg viewBox="0 0 24 24"><path d="M7 3v16m-5-5 5 5 5-5M17 21V5m-5 5 5-5 5 5"/></svg><span data-en="Import and export">导入与导出</span></a>
+        <a href="#developer"><svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg><span data-en="Developer options">开发者选项</span></a>
+        <a href="#about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></svg><span data-en="About">关于</span></a>
+    </nav>
+</aside>
+<main>
+    <h1></h1>
+    <div id="page-general">
+    <section id="preferences" aria-labelledby="settings-title">
+        <h2 id="settings-title"></h2>
+        <label>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+            <span id="labelLang"></span>
+            <select id="userLang">
+                <option value="auto" data-en="Follow browser">跟随浏览器</option>
+                <option value="zh">中文</option>
+                <option value="en">English</option>
+            </select>
+        </label>
+        <label>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M12 12v5m-2.5-2.5h5"/></svg>
+            <span id="labelOpen"></span>
+            <input type="checkbox" role="switch" id="openInNewTab">
+        </label>
+        <label>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7v8l-5 6H3l3-7H3Zm11 0h7v8l-5 6h-2l3-7h-3Z"/></svg>
+            <span id="labelQuote"></span>
+            <input type="checkbox" role="switch" id="hitokotoSource">
+        </label>
+        <label>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l4 2"/></svg>
+            <span id="labelHistory"></span>
+            <input type="checkbox" role="switch" id="historyEnabled">
+        </label>
+        <div id="status" role="alert"></div>
+    </section>
+    </div>
+    <div id="page-bookmarks" hidden>
+        <section>
+            <div class="row"><h2 data-en="Duplicate bookmarks">重复收藏</h2><button id="duplicates" data-en="Find duplicates">检查重复</button></div>
+            <p id="duplicate-description"></p>
+            <div class="report" id="duplicate-report"></div>
+        </section>
+        <section>
+            <div class="row"><h2 data-en="Link check">失效链接检查</h2><button id="check-links" data-en="Check links">检查链接</button></div>
+            <p data-en="Checks eligible HTTPS bookmarks without cookies and follows redirects. Uses GET if HEAD is unsupported.">检查符合条件的 HTTPS 收藏地址，跟随重定向，以最终响应为准。请求不带 Cookie，站点不支持 HEAD 时用 GET 复核。</p>
+            <p role="status" id="check-status"></p>
+            <div class="report" id="link-report"></div>
+        </section>
+    </div>
+    <div id="page-sources" hidden>
+        <form id="quote-details">
+            <section>
+            <div class="row">
+                <h2 data-en="Manage quotes">一言管理</h2>
+            <div id="quote-actions">
+                <button type="button" id="apiOption"></button>
+                <button type="button" id="customOption"></button>
+            </div>
+            </div>
+            <fieldset id="quote-editor" hidden disabled>
+            <div id="api-fields" hidden>
+                <label for="source-title" id="labelSourceTitle"></label>
+                <input id="source-title" maxlength="120" autocomplete="off">
+                <label for="quote-url" id="labelEndpoint"></label>
+                <input id="quote-url" type="url" placeholder="https://example.com/quote" required autocomplete="off">
+                <small id="apiHint"></small>
+                <button type="button" id="test-api" data-en="Test request">测试请求</button>
+                <p id="api-preview" role="status"></p>
+                <label for="source-home" id="labelHome"></label>
+                <input id="source-home" type="url" placeholder="https://example.com/" autocomplete="off">
+            </div>
+            <div id="custom-fields" hidden>
+                <label for="quote-text" id="labelText"></label>
+                <textarea id="quote-text" rows="3" maxlength="500" required></textarea>
+                <label for="quote-author" id="labelAuthor"></label>
+                <input id="quote-author" maxlength="120">
+            </div>
+            <div class="quote-buttons">
+                <button type="button" id="cancelQuote"></button>
+                <button id="applyQuote" type="submit"></button>
+            </div>
+            </fieldset>
+            <small id="editor-feedback" role="status"></small>
+            <div id="quote-list" class="entries"></div>
+            </section>
+        </form>
+    </div>
+    <div id="page-transfer" hidden>
+    <section>
+        <div class="row"><h2 data-en="Extension settings">扩展配置</h2>
+            <div class="actions"><button id="restore" data-en="Restore">恢复配置</button><button id="backup" data-en="Back up">备份配置</button></div>
+        </div>
+        <p data-en="General settings and quote data. Bookmarks, browsing history and caches are excluded.">包含常规设置及一言配置，不含收藏、浏览历史和缓存。</p>
+        <input id="backup-file" type="file" accept=".yaml,.yml" hidden>
+        <p id="backup-status" role="status"></p>
+    </section>
+    <section>
+        <div class="row">
+            <div>
+                <h2 data-en="Quote data">一言数据</h2>
+                <p id="count"></p>
+            </div>
+            <div class="actions">
+                <button id="importQuotes" class="primary" data-en="Import" disabled>导入</button>
+                <button id="exportQuotes" data-en="Export" disabled>导出</button>
+                <input type="file" id="quote-file" accept=".yaml,.yml" hidden>
+            </div>
+        </div>
+        <div id="quote-preview" hidden>
+            <strong id="import-name"></strong>
+            <fieldset id="sections">
+                <legend data-en="Choose what to import">选择导入内容</legend>
+                <div class="actions"></div>
+            </fieldset>
+            <fieldset id="conflicts" hidden>
+                <legend data-en="Existing data found. Choose how to proceed.">所选内容已有本地数据，请选择处理方式</legend>
+                <div class="actions">
+                    <label><input type="radio" name="mode" value="replace"><span data-en="Replace">替换</span></label>
+                    <label><input type="radio" name="mode" value="merge"><span data-en="Merge">合并</span></label>
+                </div>
+                <p id="mode-note"></p>
+            </fieldset>
+            <p id="quote-summary" role="status"></p>
+            <div class="actions">
+                <button id="confirmImport" class="primary" data-en="Confirm import">确认导入</button>
+                <button id="cancelImport" data-en="Cancel">取消</button>
+            </div>
+        </div>
+        <p role="status" id="quote-feedback"></p>
+    </section>
+    <section>
+        <div id="quote-template">
+            <h2 id="template-title" data-en="Bulk quote import template">一言批量导入模板</h2>
+            <button id="copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg><span data-en="Copy template">复制模板</span></button>
+            <button id="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="Download template">下载模板</span></button>
+            <button id="template-toggle" aria-labelledby="template-title" aria-expanded="false" aria-controls="sample">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+        </div>
+        <p role="status" id="copy-status"></p>
+        <pre id="sample" tabindex="0" hidden></pre>
+    </section>
+    </div>
+    <div id="page-about" hidden>
+        <section>
+            <div class="about-brand">
+                <img src="assets/icon.png" width="52" height="52" alt="">
+                <div>
+                    <div class="actions"><h2>FavoriteTab</h2><span class="about-tag" id="about-version"></span></div>
+                    <p data-en="Your favorites, history and a daily dose of inspiration in each new tab.">在新标签页查看收藏、浏览历史和一言。</p>
+                    <small>by EricZhang</small>
+                </div>
+            </div>
+            <div class="about-store">
+                <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
+                <span id="update-state" role="status"></span>
+                <button id="check-update" data-en="Check for updates">检查更新</button>
+            </div>
+        </section>
+        <section>
+            <h2 data-en="Project and support">项目与支持</h2>
+            <div class="about-support">
+                <a href="https://github.com/EricZhang233" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><path d="M8 5 1 12l7 7M16 5l7 7-7 7M14 3l-4 18"/></svg><div><strong>GitHub</strong><small>EricZhang233</small></div><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14m0-9H4v15h15v-6"/></svg></a>
+                <a id="about-store-link" href="https://microsoftedge.microsoft.com/addons/detail/favoritetab/dnakamdnleebbfhkollabgcgkkfgbklb" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><path d="M4 7h16l1 14H3L4 7Zm5 2V6a3 3 0 0 1 6 0v3"/></svg><div><strong data-en="Microsoft Edge Add-ons">Edge 扩展商店</strong><small>FavoriteTab</small></div><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14m0-9H4v15h15v-6"/></svg></a>
+            </div>
+        </section>
+        <section>
+            <h2 data-en="Technology and credits">技术与致谢</h2>
+            <dl>
+                <dt data-en="Languages">开发语言</dt><dd><span>JavaScript</span><span>HTML</span><span>CSS</span></dd>
+                <dt data-en="Platform">运行平台</dt><dd><span>Manifest V3</span><span>Service Worker</span><span>IndexedDB</span></dd>
+                <dt data-en="Open source">开源组件</dt><dd><span>js-yaml</span></dd>
+            </dl>
+        </section>
+        <footer>© EricZhang</footer>
+    </div>
+    <div id="page-developer" hidden>
+        <section>
+            <div class="row">
+                <h2 data-en="Runtime">运行状态</h2>
+                <button id="dev-refresh" data-en="Refresh">刷新</button>
+            </div>
+            <p id="dev-notice" role="status"></p>
+            <dl id="dev-runtime"></dl>
+        </section>
+        <section>
+            <div class="cache-heading">
+                <h2 data-en="Quote queue">一言缓存</h2>
+                <span id="dev-queue-status" role="status"></span>
+                <strong id="dev-count"></strong>
+                <button id="dev-clear-queue" disabled></button>
+            </div>
+            <progress id="dev-capacity" max="100"></progress>
+            <dl id="dev-storage"></dl>
+            <details>
+                <summary data-en="Queue contents · oldest first">队列明细 · 最早入队的在前</summary>
+                <ol id="dev-entries"></ol>
+            </details>
+        </section>
+        <section>
+            <div class="cache-heading">
+                <h2 id="dev-icon-title"></h2>
+                <span id="dev-icons-status" role="status"></span>
+                <strong id="dev-icon-count"></strong>
+                <button id="dev-clear-icons" disabled></button>
+            </div>
+            <dl id="dev-icon-stats"></dl>
+            <details id="dev-icon-details">
+                <summary id="dev-icon-summary"></summary>
+                <ol id="dev-icon-list"></ol>
+            </details>
+        </section>
+        <section>
+            <div class="row">
+                <h2 data-en="Recently displayed quotes">最近显示的一言</h2>
+                <strong id="dev-recent-count"></strong>
+            </div>
+            <details>
+                <summary data-en="Display history · newest first">显示记录 · 最新显示的在前</summary>
+                <ol id="dev-recent"></ol>
+            </details>
+        </section>
+        <section>
+            <h2 data-en="Source configuration">来源配置</h2>
+            <div id="dev-items"></div>
+        </section>
+        <section>
+            <h2 data-en="Recent refill events">最近补充记录</h2>
+            <ul id="dev-events"></ul>
+        </section>
+        <section>
+            <h2 data-en="Technical details">技术细节</h2>
+            <dl id="dev-tech"></dl>
+            <div id="dev-raw"></div>
+        </section>
+    </div>
+</main>
+<div id="toast" role="status" hidden></div>
+<dialog id="filters" aria-labelledby="filter-title">
+    <form>
+        <h2 id="filter-title"></h2>
+        <div id="filter-fields"></div>
+        <p role="status"></p>
+        <div class="actions">
+            <button type="button" data-en="Reset">恢复默认</button>
+            <button type="button" data-en="Cancel">取消</button>
+            <button type="submit" class="primary" data-en="Save">保存</button>
+        </div>
+    </form>
+</dialog>
+</body>
+</html>

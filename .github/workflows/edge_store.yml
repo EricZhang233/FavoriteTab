@@ -1,0 +1,111 @@
+name: FavoriteTab-EdgeStore
+on:
+  workflow_run:
+    workflows: [FavoriteTab-PostRelease]
+    types: [completed]
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag
+        required: true
+        type: string
+      existing_draft:
+        description: 已上传对应版本的草稿，仅审批并送审，不再上传 ZIP
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+  issues: read
+concurrency:
+  group: favoritetab-edge-submission
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: >-
+      github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    outputs:
+      approved: ${{ steps.check.outputs.approved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: check
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          TAG: ${{ inputs.tag }}
+        with:
+          script: |
+            const {check} = require('./.github/scripts/gate.cjs');
+            const run = context.payload.workflow_run;
+            const tag = run ? run.display_title.replace(/^Package release /, '') : process.env.TAG;
+            if (!tag) throw Error('Missing tag');
+            const approved = await check(github, context.repo, false, tag, run?.id);
+            if (approved) core.setOutput('approved', JSON.stringify(approved));
+            else core.info('No eligible stable release');
+  submit:
+    needs: gate
+    if: needs.gate.outputs.approved != '' && !inputs.existing_draft
+    outputs:
+      review: ${{ steps.store.outputs.review }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: edge-store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: store
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          APPROVED: ${{ needs.gate.outputs.approved }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        with:
+          script: |
+            await require('./.github/scripts/edge.cjs').runStore({ github, context, core });
+  review:
+    needs: [gate, submit]
+    if: >-
+      !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.approved != '' &&
+      ((needs.submit.result == 'success' && needs.submit.outputs.review == 'true') ||
+       (needs.submit.result == 'skipped' && inputs.existing_draft))
+    name: Edge 补充资料 · ${{ fromJSON(needs.gate.outputs.approved || '{}').tag }} · 评论首行填写「确认 ${{ github.run_attempt }}」
+    runs-on: ubuntu-latest
+    environment: edge-store-review
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            await require('./.github/scripts/edge.cjs').readReview(github, context.repo, context.runId, process.env.GITHUB_RUN_ATTEMPT);
+  resume:
+    needs: [gate, review]
+    if: "!cancelled() && needs.review.result == 'success' && needs.gate.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: edge-store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          APPROVED: ${{ needs.gate.outputs.approved }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        with:
+          script: |
+            await require('./.github/scripts/edge.cjs').runStore({ github, context, core }, true);

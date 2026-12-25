@@ -1,0 +1,96 @@
+name: FavoriteTab-PostRelease
+run-name: Package release ${{ github.event.release.tag_name }}
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      enabled: ${{ steps.start.outputs.enabled }}
+    steps:
+      - id: start
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const r = context.payload.release;
+            if (!/^v\d+(?:\.\d+){2,3}$/.test(r.tag_name)) return;
+            const ref = {...context.repo, release_id:r.id};
+            const {data:c} = await github.rest.repos.getRelease(ref);
+            if (c.draft || c.tag_name !== r.tag_name || c.published_at !== r.published_at) throw Error('Release changed');
+            const hold = /\[no-release\]/i.test(c.name + '\n' + c.body);
+            const body = '正在构建并验证扩展包。\n\n[build-in-progress]' + (hold ? '\n\n[no-release]' : '');
+            await github.rest.repos.updateRelease({...ref, body});
+            core.setOutput('enabled', 'yes');
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.enabled == 'yes'
+    uses: ./.github/workflows/build_release.yml
+    with:
+      tag: ${{ github.event.release.tag_name }}
+  publish:
+    name: Verified ZIP ${{ needs.build.outputs.digest }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/package
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          ZIP_SHA: ${{ needs.build.outputs.digest }}
+        with:
+          script: |
+            const r = context.payload.release;
+            const api = github.rest.repos;
+            const ref = {...context.repo, release_id:r.id};
+            async function guard() {
+              const {data:c} = await api.getRelease(ref);
+              if (c.draft || c.tag_name !== r.tag_name || c.published_at !== r.published_at) throw Error('Release changed');
+              const {data:commit} = await api.getCommit({...context.repo, ref:'refs/tags/' + r.tag_name});
+              if (commit.sha !== context.sha) throw Error('Tag moved');
+              return c;
+            }
+            const file = 'FavoriteTab_' + r.tag_name.slice(1) + '.zip';
+            const data = require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/package/' + file);
+            const digest = require('node:crypto').createHash('sha256').update(data).digest('hex');
+            if (!data.length || digest !== process.env.ZIP_SHA) throw Error('Artifact mismatch');
+            const {data:notes} = await api.getContent({...context.repo, ref:context.sha, path:'.releasenote.md'});
+            const [first, ...lines] = Buffer.from(notes.content, 'base64').toString('utf8').split(/\r?\n/);
+            const name = first.trim();
+            let body = lines.join('\n').trim();
+            if (!name || !body || !name.startsWith(r.tag_name + ' ')) throw Error('Invalid release notes');
+            const existing = (await guard()).assets.find(a => a.name === file);
+            if (existing && existing.digest !== 'sha256:' + digest) throw Error('Existing ZIP differs. Review before retrying.');
+            if (!existing) await api.uploadReleaseAsset({...ref, name:file, data, headers:{'content-type':'application/zip','content-length':data.length}});
+            const c = await guard();
+            if (!c.assets.some(a => a.name === file && a.size === data.length && a.state === 'uploaded')) throw Error('Incomplete upload');
+            if (/\[no-release\]/i.test(c.name + '\n' + c.body) && !/\[no-release\]/i.test(body)) body += '\n\n[no-release]';
+            await api.updateRelease({...ref, name, body});
+  rollback:
+    needs: [prepare, build, publish]
+    if: always() && (failure() || cancelled())
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const r = context.payload.release;
+            if (!/^v\d+(?:\.\d+){2,3}$/.test(r.tag_name)) return;
+            const ref = {...context.repo, release_id:r.id};
+            const {data:c} = await github.rest.repos.getRelease(ref);
+            if (c.draft || c.tag_name !== r.tag_name || c.published_at !== r.published_at) return;
+            const {data:draft} = await github.rest.repos.updateRelease({...ref, draft:true});
+            if (!draft.draft) throw Error('Rollback failed');

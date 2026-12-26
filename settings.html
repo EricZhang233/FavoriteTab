@@ -6,10 +6,20 @@
     <title>FavoriteTab 设置</title>
     <link rel="icon" type="image/png" href="assets/icon-32.png">
     <link rel="stylesheet" href="settings/settings-page.css">
+    <link rel="stylesheet" href="personalization/editor.css">
+    <link rel="stylesheet" href="quotes/editor.css">
+    <link rel="stylesheet" href="developer/diagnostics.css">
+    <link rel="stylesheet" href="bookmarks/tools.css">
+    <link rel="stylesheet" href="settings/about.css">
+    <link rel="stylesheet" href="settings/transfer.css">
     <script type="module" src="settings/settings-page.js"></script>
 </head>
 <body>
 <header>
+    <div class="brand">
+        <img src="assets/icon.png" alt="" width="34" height="34">
+        <div><strong>FavoriteTab</strong><div id="version"></div></div>
+    </div>
     <a href="newtab.html" aria-label="返回新标签页"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
     <button id="nav-toggle" aria-controls="sidebar" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -19,12 +29,9 @@
 </header>
 <div id="nav-dismiss" hidden></div>
 <aside id="sidebar">
-    <div class="brand">
-        <img src="assets/icon.png" alt="" width="56" height="56">
-        <div><strong>FavoriteTab</strong><div id="version"></div></div>
-    </div>
     <nav>
         <a href="#general"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/></svg><span data-en="General">常规</span></a>
+        <a href="#personalization"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 5-6 4 5"/></svg><span data-en="Personalization">个性化</span></a>
         <a href="#bookmarks"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span data-en="Bookmarks">收藏夹</span></a>
         <a href="#sources"><svg viewBox="0 0 24 24"><path d="M3 6h7v7l-4 5H3l3-6H3zm11 0h7v7l-4 5h-3l3-6h-3z"/></svg><span data-en="Quotes and sources">一言与来源</span></a>
         <a href="#transfer"><svg viewBox="0 0 24 24"><path d="M7 3v16m-5-5 5 5 5-5M17 21V5m-5 5 5-5 5 5"/></svg><span data-en="Import and export">导入与导出</span></a>
@@ -37,6 +44,17 @@
     <div id="page-general">
     <section id="preferences" aria-labelledby="settings-title">
         <h2 id="settings-title"></h2>
+        <div class="home-mode-row">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M8 16h8"/></svg>
+            <span id="home-mode-title" data-en="Home mode">主页模式</span>
+            <fieldset class="home-mode" aria-labelledby="home-mode-title" aria-describedby="home-mode-description">
+                <input type="radio" name="minimalMode" id="minimalMode" value="true">
+                <label for="minimalMode" data-en="Immersive">沉浸模式</label>
+                <input type="radio" name="minimalMode" id="efficiencyMode" value="false">
+                <label for="efficiencyMode" data-en="Efficient">效率模式</label>
+            </fieldset>
+            <p id="home-mode-description" data-en="Immersive opens with a full-screen wallpaper and quote. Scroll down to see bookmarks and history. Efficient shows them right away.">沉浸模式先展示全屏壁纸和一言，下滑查看收藏夹和历史记录。效率模式直接显示收藏夹和历史记录。</p>
+        </div>
         <label>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
             <span id="labelLang"></span>
@@ -64,15 +82,97 @@
         <div id="status" role="alert"></div>
     </section>
     </div>
+    <div id="page-personalization" hidden>
+        <section>
+            <label class="row color-mode">
+                <span data-en="Color mode">颜色模式</span>
+                <select id="color-mode">
+                    <option value="system" data-en="Follow system">跟随系统</option>
+                    <option value="light" data-en="Light">浅色</option>
+                    <option value="dark" data-en="Dark">深色</option>
+                </select>
+            </label>
+            <label class="adjust" for="header-height"><span data-en="Quote card height">一言卡片高度</span><input id="header-height" type="range" min="116" max="480" step="4" value="116"><output for="header-height"></output></label>
+        </section>
+        <template id="header-appearance">
+            <label class="adjust" for="header-dim"><span data-en="Header dimming">头图遮罩</span><input id="header-dim" type="range" min="0" max="100" value="40"><output for="header-dim"></output></label>
+            <label class="row header-style"><span data-en="Header text color">头图文字颜色</span>
+                <select id="header-ink">
+                    <option value="auto" data-en="Automatic">自动</option>
+                    <option value="white" data-en="White">白色</option>
+                    <option value="black" data-en="Black">黑色</option>
+                </select>
+            </label>
+            <label class="row header-style"><span data-en="Header outline">头图文字描边</span><input type="checkbox" role="switch" id="header-outline" checked></label>
+            <label class="row header-style auto-frame">
+                <span><span data-en="Automatic framing">自动取景</span>
+                    <small data-en="Use people and scene detail to adjust the vertical crop locally.">在本机分析人物和场景细节，只上下调整取景。</small>
+                </span>
+                <input type="checkbox" role="switch" id="auto-frame" checked>
+            </label>
+        </template>
+        <template id="wallpaper-card">
+            <section>
+                <div class="row"><h2></h2><div class="actions">
+                    <button class="pick" data-en="Choose photo">选择照片</button>
+                    <input type="file" accept="image/*" hidden>
+                    <button class="online" aria-expanded="false" data-en="From API">从 API 获取</button>
+                </div></div>
+                <p class="paused" hidden data-en="Hydrogen wallpaper is on. This background is saved separately and its automatic refresh is paused.">氢壁纸模式已开启。首页壁纸可单独保存，自动刷新已暂停。</p>
+                <div class="remote" hidden>
+                    <div class="actions">
+                        <input type="url" placeholder="https://" aria-label="API" autocomplete="off" spellcheck="false">
+                        <button class="restore-api" data-en="Restore default API">恢复默认 API</button>
+                        <button class="fetch" data-en="Preview">获取预览</button>
+                    </div>
+                    <p data-en="HTTPS image or JSON with an image URL. Up to 20 MB.">支持 HTTPS 图片直链或返回图片地址的 JSON，单张不超过 20 MB。</p>
+                    <div class="actions">
+                        <label><span data-en="Refresh">刷新</span> <select>
+                            <option value="open" data-en="On each new tab">每次打开新标签页</option>
+                            <option value="interval" data-en="Custom interval">自定义间隔</option>
+                        </select></label>
+                        <label class="interval" hidden><input type="number" min="1" step="1" value="60"> <span data-en="minutes">分钟</span></label>
+                    </div>
+                </div>
+                <div class="framing" hidden>
+                    <div class="wallpaper-preview">
+                        <div class="picture" tabindex="0" role="group"><img alt="" draggable="false"></div>
+                    </div>
+                    <p class="hint" data-en="Drag or use arrow keys to frame the image.">拖动图片或使用方向键调整显示区域。</p>
+                    <label class="adjust"><span data-en="Zoom">缩放</span><input class="zoom" type="range" min="100" max="400" value="100"><output></output></label>
+                    <div class="header-options">
+                        <label class="row header-style">
+                            <span><span data-en="Hydrogen wallpaper">氢壁纸模式</span>
+                                <small data-en="Blur the original header image to fill the page. Turn off to restore your wallpaper.">用模糊后的头图铺满首页，关闭后恢复独立壁纸。</small>
+                            </span>
+                            <input class="hydrogen" type="checkbox" role="switch">
+                        </label>
+                    </div>
+                </div>
+                <div class="row wallpaper-tools" hidden>
+                    <div class="actions"><button class="reset-frame" data-en="Reset framing">重置取景</button><button class="remove" data-en="Remove">移除</button></div>
+                    <div class="actions"><button class="cancel" data-en="Cancel">取消</button><button class="apply primary" data-en="Apply">应用</button></div>
+                </div>
+                <p role="status"></p>
+            </section>
+        </template>
+    </div>
     <div id="page-bookmarks" hidden>
         <section>
-            <div class="row"><h2 data-en="Duplicate bookmarks">重复收藏</h2><button id="duplicates" data-en="Find duplicates">检查重复</button></div>
-            <p id="duplicate-description"></p>
+            <div class="setting-row">
+                <div><h2 data-en="Duplicate bookmarks">重复收藏</h2><p id="duplicate-description"></p></div>
+                <button id="duplicates" data-en="Find duplicates">检查重复</button>
+            </div>
             <div class="report" id="duplicate-report"></div>
         </section>
         <section>
-            <div class="row"><h2 data-en="Link check">失效链接检查</h2><button id="check-links" data-en="Check links">检查链接</button></div>
-            <p data-en="Checks eligible HTTPS bookmarks without cookies and follows redirects. Uses GET if HEAD is unsupported.">检查符合条件的 HTTPS 收藏地址，跟随重定向，以最终响应为准。请求不带 Cookie，站点不支持 HEAD 时用 GET 复核。</p>
+            <div class="setting-row">
+                <div>
+                    <h2 data-en="Link check">失效链接检查</h2>
+                    <p data-en="Check HTTPS links without cookies and follow redirects to the final page.">检查符合条件的 HTTPS 收藏链接，不携带 Cookie，以跳转后的页面为准。</p>
+                </div>
+                <button id="check-links" data-en="Check links">检查链接</button>
+            </div>
             <p role="status" id="check-status"></p>
             <div class="report" id="link-report"></div>
         </section>
@@ -117,15 +217,18 @@
     </div>
     <div id="page-transfer" hidden>
     <section>
-        <div class="row"><h2 data-en="Extension settings">扩展配置</h2>
+        <div class="setting-row">
+            <div>
+                <h2 data-en="Extension settings">扩展配置</h2>
+                <p data-en="Includes preferences and quotes. Excludes bookmarks, history, wallpaper images and caches.">包含常规设置、头图显示偏好及一言配置，不含收藏、历史记录、壁纸图片和缓存。</p>
+            </div>
             <div class="actions"><button id="restore" data-en="Restore">恢复配置</button><button id="backup" data-en="Back up">备份配置</button></div>
         </div>
-        <p data-en="General settings and quote data. Bookmarks, browsing history and caches are excluded.">包含常规设置及一言配置，不含收藏、浏览历史和缓存。</p>
         <input id="backup-file" type="file" accept=".yaml,.yml" hidden>
         <p id="backup-status" role="status"></p>
     </section>
     <section>
-        <div class="row">
+        <div class="setting-row">
             <div>
                 <h2 data-en="Quote data">一言数据</h2>
                 <p id="count"></p>
@@ -208,10 +311,23 @@
         <section>
             <div class="row">
                 <h2 data-en="Runtime">运行状态</h2>
+                <small id="dev-updated"></small>
                 <button id="dev-refresh" data-en="Refresh">刷新</button>
             </div>
             <p id="dev-notice" role="status"></p>
-            <dl id="dev-runtime"></dl>
+            <div id="dev-runtime">
+                <div><h3 data-en="New tab">新标签页</h3><dl id="dev-overview"></dl></div>
+                <div><h3 data-en="Latest timings">最近耗时</h3><dl id="dev-timings"></dl></div>
+                <div><h3 data-en="Last render">最近渲染</h3><dl id="dev-render"></dl></div>
+                <div><h3 data-en="Background tasks">后台任务</h3><dl id="dev-tasks"></dl></div>
+            </div>
+        </section>
+        <section>
+            <div class="row">
+                <h2 data-en="Extension storage">扩展存储占用</h2>
+                <strong id="dev-usage-total"></strong>
+            </div>
+            <dl id="dev-usage"></dl>
         </section>
         <section>
             <div class="cache-heading">
@@ -238,6 +354,20 @@
             <details id="dev-icon-details">
                 <summary id="dev-icon-summary"></summary>
                 <ol id="dev-icon-list"></ol>
+            </details>
+        </section>
+        <section>
+            <div class="cache-heading">
+                <h2 id="dev-wallpaper-title" data-en="Wallpaper cache">壁纸缓存</h2>
+                <span id="dev-wallpapers-status" role="status"></span>
+                <strong id="dev-wallpaper-count"></strong>
+                <button id="dev-clear-wallpapers" disabled></button>
+            </div>
+            <progress id="dev-wallpaper-capacity" max="60" aria-labelledby="dev-wallpaper-title"></progress>
+            <dl id="dev-wallpaper-stats"></dl>
+            <details id="dev-wallpaper-details">
+                <summary data-en="Current images and queues · oldest first">当前图片与队列 · 最早入队的在前</summary>
+                <div id="dev-wallpaper-list"></div>
             </details>
         </section>
         <section>

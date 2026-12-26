@@ -1,4 +1,4 @@
-import { bookmarkMessages } from '../settings/optionlang.js';
+import { bookmarkMessages } from './messages.js';
 
 let timer;
 let batch;

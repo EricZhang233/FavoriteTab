@@ -1,9 +1,13 @@
 import { readSettings, writeSettings } from './database.js';
 import { defaultQuotes } from '../quotes/hitokoto.js';
 
+import { colorModes } from '../personalization/color-mode.js';
+
 export const localDefaults = {
     userLang: 'auto', hitokotoSource: 'https://hitokoto.cn/', showHistory: true, historyEnabled: true,
-    quoteItems: defaultQuotes, quoteRevision: '',
+    quoteItems: defaultQuotes, quoteRevision: '', headerHeight: 0, minimalMode: false,
+    headerDim: 40, headerInk: 'white', headerOutline: true, colorMode: 'system',
+    minimalInk: 'auto', minimalOutline: true,
 };
 
 export function normalize(values, language = globalThis.chrome?.i18n?.getUILanguage?.() || navigator.language) {
@@ -12,6 +16,14 @@ export function normalize(values, language = globalThis.chrome?.i18n?.getUILangu
         openInNewTab: values.openInNewTab === true,
         showHistory: values.showHistory !== false,
         historyEnabled: values.historyEnabled !== false,
+        minimalMode: values.minimalMode === true,
+        minimalInk: ['auto', 'black', 'white'].includes(values.minimalInk) ? values.minimalInk : localDefaults.minimalInk,
+        minimalOutline: values.minimalOutline !== false,
+        colorMode: colorModes.includes(values.colorMode) ? values.colorMode : localDefaults.colorMode,
+        headerDim: Number.isInteger(values.headerDim) && values.headerDim >= 0 && values.headerDim <= 100 ? values.headerDim : localDefaults.headerDim,
+        headerInk: ['auto', 'black', 'white'].includes(values.headerInk) ? values.headerInk : localDefaults.headerInk,
+        headerOutline: values.headerOutline !== false,
+        headerHeight: Number.isInteger(values.headerHeight) && values.headerHeight >= 120 && values.headerHeight <= 480 ? values.headerHeight : 0,
         languageMode,
         userLang: languageMode === 'auto' ? (/^zh(?:[-_]|$)/i.test(language) ? 'zh' : 'en') : languageMode,
         hitokotoSource: values.hitokotoSource === 'off' ? 'off' : localDefaults.hitokotoSource,

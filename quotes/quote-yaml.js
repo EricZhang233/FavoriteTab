@@ -1,4 +1,4 @@
-import { dump, load, JSON_SCHEMA } from '../js-yaml.mjs';
+import { dump, load, JSON_SCHEMA } from '../vendor/js-yaml.mjs';
 import { customEndpoint, presets, sourceHome, validCategory } from './hitokoto.js';
 
 export const quoteHeader = '# FavoriteTab Quotes';

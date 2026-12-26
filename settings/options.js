@@ -1,9 +1,9 @@
 import { saveSetting, localDefaults } from '../shared/settings.js';
-import { messages } from './optionlang.js';
+import { messages } from '../shared/messages.js';
 
 const panel = document.querySelector('#preferences');
 const status = panel.querySelector('#status');
-const controls = panel.querySelectorAll(':scope > label select, :scope > label input');
+const controls = panel.querySelectorAll(':scope > label select, :scope > label input, .home-mode input');
 let current;
 
 
@@ -14,6 +14,8 @@ export function renderPreferences(settings) {
     panel.querySelector('#userLang').value = settings.languageMode;
     panel.querySelector('#openInNewTab').checked = settings.openInNewTab;
     panel.querySelector('#historyEnabled').checked = settings.historyEnabled;
+    panel.querySelector('#minimalMode').checked = settings.minimalMode;
+    panel.querySelector('#efficiencyMode').checked = !settings.minimalMode;
     panel.querySelector('#hitokotoSource').checked = settings.hitokotoSource !== 'off';
 }
 
@@ -21,18 +23,21 @@ export function renderPreferences(settings) {
 for (const control of controls) {
     control.onchange = async () => {
         let value = control.value;
+        const mode = control.name === 'minimalMode';
+        const group = mode ? control.closest('fieldset') : control;
+        if (mode) value = control.value === 'true';
         if (control.id === 'historyEnabled') value = control.checked;
         if (control.id === 'openInNewTab') value = String(control.checked);
         if (control.id === 'hitokotoSource') value = control.checked ? localDefaults.hitokotoSource : 'off';
         status.textContent = '';
-        control.disabled = true;
+        group.disabled = true;
         try {
-            await saveSetting(control.id, value);
+            await saveSetting(mode ? control.name : control.id, value);
         } catch {
             renderPreferences(current);
             status.textContent = current.userLang === 'zh' ? '设置保存失败' : 'Could not save settings';
         } finally {
-            control.disabled = false;
+            group.disabled = false;
         }
     };
 }

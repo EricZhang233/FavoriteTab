@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resetDatabase } from './test-db.mjs';
+import { clearWallpaperQueues, enqueueWallpaper, takeWallpaper, wallpaperCount, wallpaperEntries, wallpaperSnapshot, wallpaperPreview } from '../personalization/wallpaper-queue.js';
+import { readWallpaper, saveWallpaper } from '../personalization/wallpapers.js';
+import { startWallpaperRefill } from '../personalization/wallpaper-refill.js';
+
+const photo = n => ({ blob: new Blob([String(n)]), width: 2000, height: 1400, faces: [{ y: n }] });
+const config = { ...photo('current'), api: 'https://example.org/gallery', zoom: 1.5, x: .4, autoFocus: true };
+
+test('wallpaper FIFO retains 20 distinct photos, rejects the current image and takes atomically', async () => {
+    await resetDatabase();
+    await saveWallpaper('header', config);
+    const image = await readWallpaper('header');
+    assert.equal(await takeWallpaper('header', image.id), null);
+    assert.equal(await enqueueWallpaper('header', image, config), false);
+    for (let i = 0; i < 20; i++) assert.equal(await enqueueWallpaper('header', image, photo(i)), true);
+    assert.equal(await enqueueWallpaper('header', image, photo(20)), false);
+    const pair = await Promise.all([takeWallpaper('header', image.id), takeWallpaper('header', image.id)]);
+    assert.equal(pair.filter(Boolean).length, 1);
+    assert.equal(await wallpaperCount('header'), 19);
+    assert.equal(await enqueueWallpaper('header', image, photo(5)), false);
+    const first = await readWallpaper('header');
+    assert.equal(await first.blob.text(), '0');
+    assert.equal(first.zoom, 1.5);
+    assert.equal(first.x, .4);
+    const second = await takeWallpaper('header', first.id);
+    assert.equal(await second.blob.text(), '1');
+    assert.deepEqual(second.faces, [{ y: 1 }]);
+});
+
+test('wallpaper diagnostics expose ordered image metadata without reading image blobs', async () => {
+    await resetDatabase();
+    await saveWallpaper('header', config);
+    const image = await readWallpaper('header');
+    await enqueueWallpaper('header', image, photo(1));
+    await enqueueWallpaper('header', image, photo(2));
+    const entries = await wallpaperEntries('header');
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries.map(({ width, height, bytes, faces }) => [width, height, bytes, faces]), [
+        [2000, 1400, 1, 1], [2000, 1400, 1, 1],
+    ]);
+    assert.ok(entries.every(entry => /^[a-f0-9]{64}$/.test(entry.hash)));
+    assert.ok(entries.every(entry => !Object.hasOwn(entry, 'blob')));
+});
+
+test('wallpaper details expose metadata and previews without advancing the queue or returning a replaced photo', async () => {
+    await resetDatabase();
+    await saveWallpaper('header', config);
+    const image = await readWallpaper('header');
+    await enqueueWallpaper('header', image, photo(1));
+    await enqueueWallpaper('header', image, { ...photo(2), faces: [] });
+    const { current, entries } = await wallpaperSnapshot('header');
+    assert.equal(current.api, config.api);
+    assert.equal('blob' in current, false);
+    assert.equal(entries[0].candidates[0].y, 1);
+    assert.ok(entries[0].queuedAt > 0);
+    assert.deepEqual(entries[1].candidates, []);
+    assert.equal(await (await wallpaperPreview('header', current)).text(), 'current');
+    assert.equal(await (await wallpaperPreview('header', entries[0])).text(), '1');
+    assert.equal(await wallpaperCount('header'), 2);
+    await takeWallpaper('header', current.id);
+    assert.equal(await wallpaperPreview('header', current), undefined);
+    assert.equal(await wallpaperPreview('header', entries[0]), undefined);
+    await clearWallpaperQueues(['header']);
+    assert.equal(await wallpaperPreview('header', entries[1]), undefined);
+});
+
+test('clearing wallpaper queues removes only queued images for the selected slots', async () => {
+    await resetDatabase();
+    for (const slot of ['header', 'page', 'minimal']) {
+        await saveWallpaper(slot, config);
+        await enqueueWallpaper(slot, await readWallpaper(slot), photo(slot));
+    }
+    assert.equal(await clearWallpaperQueues(['header', 'page']), 2);
+    assert.equal(await wallpaperCount('header'), 0);
+    assert.equal(await wallpaperCount('page'), 0);
+    assert.equal(await wallpaperCount('minimal'), 1);
+    assert.ok((await readWallpaper('header')).blob);
+});
+
+test('changing source invalidates only its own queue and prevents late arrivals', async () => {
+    await resetDatabase();
+    for (const slot of ['page', 'minimal']) {
+        await saveWallpaper(slot, config);
+        await enqueueWallpaper(slot, await readWallpaper(slot), photo(1));
+    }
+    const old = await readWallpaper('page');
+    await saveWallpaper('page', { ...old, minutes: 30, zoom: 2 });
+    assert.equal(await wallpaperCount('page'), 1);
+    await saveWallpaper('page', { ...old, api: 'https://example.org/other' });
+    await saveWallpaper('page', config);
+    assert.equal(await enqueueWallpaper('page', old, photo(2)), false);
+    assert.equal(await wallpaperCount('page'), 0);
+    assert.equal(await wallpaperCount('minimal'), 1);
+    await saveWallpaper('minimal', null);
+    assert.equal(await wallpaperCount('minimal'), 0);
+});
+
+test('background fills only active slots, consumes offline and stops without normal windows', async t => {
+    await resetDatabase();
+    await saveWallpaper('page', { ...config, autoFocus: false });
+    await saveWallpaper('minimal', config);
+    const event = () => ({ addListener(fn) { this.emit = fn; } });
+    let windows = [{}], requests = 0;
+    const alarms = new Set();
+    globalThis.chrome = {
+        runtime: { onInstalled: event(), onStartup: event() },
+        windows: { onCreated: event(), onRemoved: event(), getAll: async () => windows },
+        alarms: { onAlarm: event(), create: async key => alarms.add(key), clear: async key => alarms.delete(key) },
+        storage: { onChanged: event(), session: { set: async () => {} } },
+    };
+    globalThis.createImageBitmap = async () => ({ width: 10, height: 10, close() {} });
+    globalThis.OffscreenCanvas = class {
+        getContext() { return { drawImage() {} }; }
+        async convertToBlob() { return photo(requests).blob; }
+    };
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    t.after(() => {
+        delete globalThis.chrome;
+        delete globalThis.createImageBitmap;
+        delete globalThis.OffscreenCanvas;
+        delete navigator.onLine;
+    });
+    t.mock.method(globalThis, 'fetch', async () => new Response(photo(++requests).blob));
+    const delays = [];
+    startWallpaperRefill(async (_, delay) => { delays.push(delay); });
+    await chrome.runtime.onStartup.emit();
+    for (let i = 0; i < 100 && await wallpaperCount('page') < 20; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(await wallpaperCount('page'), 20);
+    assert.equal(await wallpaperCount('minimal'), 0);
+    assert.deepEqual([...new Set(delays)], [1500, 5000, 15000]);
+    Object.defineProperty(navigator, 'onLine', { value: false });
+    const next = await takeWallpaper('page', (await readWallpaper('page')).id);
+    assert.equal(await next.blob.text(), '1');
+    windows = [];
+    await chrome.windows.onRemoved.emit();
+    assert.equal(alarms.size, 0);
+    assert.equal(requests, 20);
+});

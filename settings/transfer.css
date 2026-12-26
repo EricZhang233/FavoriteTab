@@ -1,0 +1,11 @@
+#quote-template { display: flex; align-items: center; gap: 8px; container-type: inline-size; }
+#quote-template h2 { flex: 1; }
+#quote-template button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+#quote-template #template-toggle { padding: 9px; background: transparent; border: none; }
+#template-title { cursor: pointer; }
+#quote-template svg { flex: none; width: 16px; height: 16px; }
+#template-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+@container (max-width: 500px) {
+    #quote-template > button { padding: 8px; }
+    #quote-template > button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

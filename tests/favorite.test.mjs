@@ -2,7 +2,7 @@ import { resetDatabase } from './test-db.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { iconSize, isPlaceholder, iconSources, resolveRemote, loadIcon } from '../shared/icons.js';
+import { iconSize, isPlaceholder, iconSources, resolveRemote, loadIcon } from '../icons/icons.js';
 import { visibleRoots, folderPath } from '../bookmarks/bookmarks.js';
 import { normalize, observeSettings } from '../shared/settings.js';
 import { produceQuote } from '../quotes/hitokoto.js';
@@ -10,7 +10,7 @@ import { produceQuote } from '../quotes/hitokoto.js';
 async function loadQuote(...args) {
     return (await produceQuote(...args))?.quote ?? null;
 }
-import { messages } from '../settings/optionlang.js';
+import { messages } from '../shared/messages.js';
 
 globalThis.chrome = { runtime: { getURL: path => 'chrome-extension://test' + path } };
 

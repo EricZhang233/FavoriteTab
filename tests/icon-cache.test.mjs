@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cachedIcon } from '../shared/icon-cache.js';
+import { cachedIcon } from '../icons/icon-cache.js';
 
 test('24h lifetime is fixed from write; hits do not extend it', async () => {
     const entries = new Map();

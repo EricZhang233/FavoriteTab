@@ -196,7 +196,7 @@ test('source cooldown recovers and recent local sentences yield to unseen ones',
 
 test('settings backup restores both stores, rejects stale updates and does not export queues', async () => {
     await resetDatabase();
-    const source = { ...normalize({ openInNewTab: true, showHistory: false }, 'zh'), quoteRecent: ['secret'] };
+    const source = { ...normalize({ openInNewTab: true, showHistory: false, headerHeight: 224 }, 'zh'), quoteRecent: ['secret'] };
     const text = backupSettings(source);
     assert.doesNotMatch(text, /secret|quoteRecent|quoteQueue/);
     assert.throws(() => readBackup(text.replace('showHistory: false', 'showHistory: 1')));
@@ -209,6 +209,7 @@ test('settings backup restores both stores, rejects stale updates and does not e
     await restoreSettings(plan, '');
     assert.equal(prefs[syncKey], true);
     assert.equal((await snapshot()).showHistory, false);
+    assert.equal((await snapshot()).headerHeight, 224);
     await assert.rejects(restoreSettings({ ...plan, sync: { [syncKey]: false } }, ''), /stale/);
     assert.equal(prefs[syncKey], true);
     await assert.rejects(writeSettings({ quoteItems: [] }, ''), /stale/);

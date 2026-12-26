@@ -1,12 +1,17 @@
-import { notify, commands, report, tr } from './shared/actions.js';
-import './shared/scrollbar.js';
-import { startClock } from './shared/clock.js';
-import { createManager } from './bookmarks/manager.js';
-import { observeSettings, saveSetting } from './shared/settings.js';
-import { createGrid } from './bookmarks/bookmarks.js';
-import { recordShown, whenShown } from './quotes/quote-recent.js';
-import { loadQuote, signature } from './quotes/quote-queue.js';
-import { quoteLineLimit } from './quotes/quote-layout.js';
+import { notify, commands, report, tr } from '../shared/actions.js';
+import { setScrollStart } from '../shared/scrollbar.js';
+import { displayWallpapers } from '../personalization/wallpaper-view.js';
+import { setupMinimalScroll } from '../personalization/minimal-scroll.js';
+import { setupContrast } from '../personalization/header-contrast.js';
+import { startClock } from '../shared/clock.js';
+import { createManager } from '../bookmarks/manager.js';
+import { applyColorMode } from '../personalization/color-mode.js';
+import { observeSettings, saveSetting } from '../shared/settings.js';
+import { createGrid } from '../bookmarks/bookmarks.js';
+import { recordShown, whenShown } from '../quotes/quote-recent.js';
+import { loadQuote, signature } from '../quotes/quote-queue.js';
+import { quoteLineLimit } from '../quotes/quote-layout.js';
+import { welcomePending } from './onboarding.js';
 
 
 startClock(document.querySelector('#local-clock'));
@@ -15,7 +20,7 @@ let updateHistory, historyModule;
 function scheduleHistory() {
     if (updateHistory) return updateHistory(settings);
     if (historyModule || !settings.historyEnabled) return;
-    historyModule = import('./history/history.js').then(({ createHistory }) => {
+    historyModule = import('../history/history.js').then(({ createHistory }) => {
         updateHistory = createHistory();
         updateHistory(settings);
     }).catch(error => report(error, tr('历史记录加载失败', 'Could not load history')));
@@ -48,8 +53,8 @@ new ResizeObserver(([entry]) => {
     if (settings && !fitsHeight(style)) requestAnimationFrame(() => showQuote(settings));
 }).observe(quoteText);
 
-function showQuote(config) {
-    updateQuote(config).catch(error => {
+function showQuote(config, onEmpty) {
+    return updateQuote(config, onEmpty).catch(error => {
         if (error.name !== 'AbortError') report(error, tr('一言加载失败', 'Quote unavailable'));
     });
 }
@@ -87,7 +92,7 @@ quoteText.addEventListener('contextmenu', event => {
     ]);
 });
 
-async function updateQuote(config) {
+async function updateQuote(config, onEmpty) {
     const started = performance.now();
     displayed = null;
     const source = config.hitokotoSource;
@@ -106,7 +111,7 @@ async function updateQuote(config) {
         provider = item?.type === 'api' ? item.title || new URL(item.url).hostname :
             item?.type === 'builtin' ? item.id : '';
         return true;
-    });
+    }, onEmpty);
     if (request.signal.aborted || !quote) return;
     displayed = quote;
     saveMetrics({ quoteReadyMs: Math.round(performance.now() - started) });
@@ -117,14 +122,16 @@ async function updateQuote(config) {
     });
 }
 
+let firstBookmarkReady;
 function render() {
     if (!settings || !nodes) return;
     const started = performance.now();
     const visible = controls.view(nodes, settings.userLang);
     folders.render(visible, settings);
+    firstBookmarkReady ??= Math.round(performance.now());
     saveMetrics({ bookmarkMetrics: {
         count: visible.length, ms: +(performance.now() - started).toFixed(2),
-        ready: Math.round(performance.now()),
+        ready: firstBookmarkReady,
     } });
 
 }
@@ -149,22 +156,70 @@ for (const event of [onCreated, onRemoved, onChanged, onMoved, onChildrenReorder
         timer = setTimeout(refresh, 100);
     });
 }
-refresh();
-await observeSettings(next => {
+function updateScrollBoundary() {
+    const root = document.documentElement;
+    const range = root.scrollHeight - root.clientHeight;
+    root.classList.toggle('near-bottom', range > 0 && scrollY > range / 2);
+}
+window.addEventListener('scroll', updateScrollBoundary, { passive: true });
+window.addEventListener('resize', updateScrollBoundary);
+new ResizeObserver(updateScrollBoundary).observe(document.body);
+updateScrollBoundary();
+
+const card = document.getElementById('hitokoto-container');
+const updateContrast = setupContrast(card);
+const minimalScroll = setupMinimalScroll(card, setScrollStart);
+const reveal = () => document.body.classList.remove('starting');
+let resolveFirstQuote;
+const firstQuote = new Promise(resolve => { resolveFirstQuote = resolve; });
+const startupTimeout = setTimeout(() => {
+    resolveFirstQuote();
+    reveal();
+}, 250);
+if (await welcomePending().catch(() => false)) {
+    clearTimeout(startupTimeout);
+    location.replace('newtab/welcome.html');
+} else await observeSettings(next => {
+    const modeChanged = settings?.minimalMode !== next.minimalMode;
+    document.body.classList.toggle('minimal', next.minimalMode);
+    if (modeChanged) {
+        if (settings || next.minimalMode) window.scrollTo(0, 0);
+        const started = performance.now();
+        displayWallpapers(next.minimalMode, firstQuote).then(() => {
+            const elapsed = Math.round(performance.now() - started);
+            if (document.body.classList.contains('has-wallpaper') || card.classList.contains('has-wallpaper')) {
+                saveMetrics({ wallpaperReadyMs: elapsed });
+            } else saveMetrics({ wallpaperReadyMs: null });
+        }).then(() => firstQuote).finally(() => {
+            clearTimeout(startupTimeout);
+            reveal();
+        });
+    }
+    if (next.minimalMode) next = { ...next, headerDim: 0,
+        headerInk: next.minimalInk, headerOutline: next.minimalOutline };
+    applyColorMode(next.colorMode);
     const zh = next.userLang === 'zh';
     document.documentElement.lang = zh ? 'zh-CN' : 'en';
+    updateContrast(next);
+    card.classList.toggle('tall', !!next.headerHeight);
+    card.style.setProperty('--header-height', next.headerHeight + 'px');
+    if (modeChanged) minimalScroll(next.minimalMode);
     const gear = document.querySelector('#settings-button');
     gear.title = zh ? '设置' : 'Settings';
     gear.setAttribute('aria-label', gear.title);
+    const down = document.getElementById('show-collections');
+    down.title = zh ? '展开主页' : 'Expand home page';
+    down.setAttribute('aria-label', down.title);
     for (const link of document.querySelectorAll('.clock-link, #settings-button')) {
         link.target = next.openInNewTab ? '_blank' : '_self';
     }
 
     if (settings?.hitokotoSource !== next.hitokotoSource || settings?.quoteItems !== next.quoteItems || settings?.quoteRevision !== next.quoteRevision) {
-        showQuote(next);
+        showQuote(next, resolveFirstQuote).finally(resolveFirstQuote);
     }
     const redraw = settings?.userLang !== next.userLang || settings?.openInNewTab !== next.openInNewTab;
     settings = next;
-    if (redraw) render();
+    if (modeChanged) refresh();
+    else if (redraw) render();
     scheduleHistory();
 }).catch(error => report(error, tr('无法读取扩展设置，请重新加载扩展。', 'Unable to read settings. Reload the extension.')));

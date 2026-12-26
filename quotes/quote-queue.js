@@ -55,7 +55,7 @@ export function quoteQueue(sources, signal, revision = '') {
     };
 }
 
-export async function loadQuote(signal, config, accept) {
+export async function loadQuote(signal, config, accept, onEmpty) {
     const enabled = config.quoteItems.filter(item => item.enabled);
     if (signal.aborted || config.hitokotoSource === 'off' || !enabled.length) return null;
     const queue = quoteQueue(enabled, signal, config.quoteRevision);
@@ -78,7 +78,10 @@ export async function loadQuote(signal, config, accept) {
             }
             const quote = await queue.take(accept);
             if (signal.aborted || quote) return signal.aborted ? null : quote;
-            if (!requested) request();
+            if (!requested) {
+                onEmpty?.();
+                request();
+            }
             requested = true;
             await ready;
         }

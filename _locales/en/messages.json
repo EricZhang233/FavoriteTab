@@ -2,6 +2,9 @@
   "extensionName": {
     "message": "FavoriteTab"
   },
+  "openHomepage": {
+    "message": "Open FavoriteTab home"
+  },
   "extensionDescription": {
     "message": "A homepage displaying browser favorite tabs"
   }

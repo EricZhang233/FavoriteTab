@@ -20,15 +20,15 @@ const server = createServer((req, res) => {
     }
     try {
         const file = req.url.slice(1);
-        if (!/^(?:(?:assets|shared|quotes|bookmarks|settings|history|tests)\/)?[\w-]+\.(?:html|js|css|mjs|png)$/.test(file)) throw Error();
+        if (!/^(?:(?:assets|shared|quotes|bookmarks|personalization(?:\/models)?|settings|history|newtab|developer|icons|vendor|tests\/browser)\/)?[\w-]+\.(?:html|js|css|mjs|png|xml|bin)$/.test(file)) throw Error();
         const type = file.split('.').pop();
-        const mime = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
+        const mime = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', xml: 'application/xml', bin: 'application/octet-stream' };
         let body = readFileSync(file);
-        if (['newtab.html', 'settings.html'].includes(file)) {
-            body = body.toString().replace('<head>', '<head><script src="/tests/fixture.js"></script>');
+        if (['newtab.html', 'newtab/welcome.html', 'settings.html'].includes(file)) {
+            body = body.toString().replace('<head>', '<head><script src="/tests/browser/fixture.js"></script>');
         }
         res.writeHead(200, { 'Content-Type': mime[type] + (type === 'png' ? '' : ';charset=utf-8'),
-            'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" });
+            'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" });
         res.end(body);
     } catch { res.writeHead(404).end(); }
 });
@@ -41,7 +41,7 @@ function finish(code) {
 }
 const timeout = setTimeout(() => { console.error('Browser test timed out'); finish(1); }, 45000);
 server.listen(0, '127.0.0.1', () => {
-    const url = 'http://127.0.0.1:' + server.address().port + '/tests/browser.html#' + token;
+    const url = 'http://127.0.0.1:' + server.address().port + '/tests/browser/browser.html#' + token;
     const profile = process.env.EDGE_TEST_PROFILE;
     if (process.env.GITHUB_ACTIONS === 'true' && process.env.FAVORITETAB_TEST_RUNNER === 'github-hosted' && !profile) {
         hostedEdge = spawn(join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),

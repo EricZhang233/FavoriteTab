@@ -1,11 +1,12 @@
-import { eligibleSources, updateHealth, refillDelay } from './quotes/source-health.js';
-import { recentTexts } from './quotes/quote-recent.js';
-import { readSettings, pulse } from './shared/database.js';
-import { clearIconCache } from './shared/icon-cache.js';
-import { fitsBackground } from './quotes/quote-layout.js';
-import { localDefaults, withPresets } from './shared/settings.js';
-import { produceQuote } from './quotes/hitokoto.js';
-import { clearQuoteQueue, quoteQueue } from './quotes/quote-queue.js';
+import { eligibleSources, updateHealth, refillDelay } from '../quotes/source-health.js';
+import { recentTexts } from '../quotes/quote-recent.js';
+import { readSettings, pulse } from '../shared/database.js';
+import { clearIconCache } from '../icons/icon-cache.js';
+import { fitsBackground } from '../quotes/quote-layout.js';
+import { localDefaults, withPresets } from '../shared/settings.js';
+import { produceQuote } from '../quotes/hitokoto.js';
+import { clearQuoteQueue, quoteQueue } from '../quotes/quote-queue.js';
+import { startWallpaperRefill } from '../personalization/wallpaper-refill.js';
 
 const alarm = 'quote-refill';
 const startedAt = Date.now();
@@ -105,6 +106,10 @@ async function resetCache(key) {
         await new Promise(resolve => setTimeout(resolve, Math.max(0, resumeAt - Date.now())));
         return removed;
     }
+    if (key === 'wallpapers') {
+        try { return await sleep(await wallpaperRefill.clearCache()); }
+        finally { wallpaperRefill.resume(); }
+    }
     if (key === 'icons') {
         const removed = await clearIconCache(sleep);
         await pulse('iconCacheResume');
@@ -148,6 +153,12 @@ async function refill(reset = false, renew = false) {
     });
 }
 
+const wallpaperRefill = startWallpaperRefill(pause);
+chrome.action.onClicked.addListener(tab => {
+    const path = chrome.runtime.getManifest().chrome_url_overrides.newtab;
+    chrome.tabs.create({ windowId: tab.windowId, url: chrome.runtime.getURL(path), active: true })
+        .catch(() => console.warn('Could not open FavoriteTab'));
+});
 chrome.runtime.onInstalled.addListener(() => refill());
 chrome.windows.onCreated.addListener(() => refill());
 chrome.windows.onRemoved.addListener(() => refill());
@@ -157,7 +168,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         respond({ startedAt, now: Date.now(), active: !!active, demand, windowCheck, alarm, online: navigator.onLine, deadlines: { ...deadlines } });
         return;
     }
-    if (message?.type === 'resetCache' && ['queue', 'icons'].includes(message.key)) {
+    if (message?.type === 'resetCache' && ['queue', 'icons', 'wallpapers'].includes(message.key)) {
         const { key } = message;
         if (!resets.has(key)) {
             resets.set(key, resetCache(key).finally(async () => {

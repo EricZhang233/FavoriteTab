@@ -1,4 +1,4 @@
-import { loadIcon } from '../shared/icons.js';
+import { loadIcon } from '../icons/icons.js';
 
 export function visibleRoots(tree) {
     const roots = tree[0]?.children ?? [];

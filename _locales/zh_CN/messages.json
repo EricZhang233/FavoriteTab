@@ -2,6 +2,9 @@
   "extensionName": {
     "message": "FavoriteTab"
   },
+  "openHomepage": {
+    "message": "打开 FavoriteTab 主页"
+  },
   "extensionDescription": {
     "message": "一个显示浏览器收藏标签页的主页"
   }

@@ -1,6 +1,6 @@
 import { tr, notify, report as reportError } from '../shared/actions.js';
 import { removeBookmark } from './bookmark-changes.js';
-import { bookmarkMessages } from '../settings/optionlang.js';
+import { bookmarkMessages } from '../shared/messages.js';
 
 export function bookmarkLinks(tree) {
     const links = [];

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FavoriteTab</title>
+    <link rel="icon" href="../assets/icon-32.png">
+    <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+    <main>
+        <header><img src="../assets/icon-64.png" width="40" height="40" alt="">FavoriteTab</header>
+        <form id="welcome" hidden>
+            <div class="welcome-title">
+                <h1 data-en="Make your new tab your own">设置你的新标签页</h1>
+                <label class="language-picker">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+                    <span class="visually-hidden" data-en="Interface language">界面语言</span>
+                    <select id="welcome-language">
+                        <option value="auto" data-en="Follow browser">跟随浏览器</option>
+                        <option value="zh">中文</option>
+                        <option value="en">English</option>
+                    </select>
+                </label>
+            </div>
+            <fieldset>
+                <legend data-en="Home mode">主页模式</legend>
+                <label class="mode">
+                    <input type="radio" name="mode" id="immersiveMode" required>
+                    <span class="preview cover" aria-hidden="true"></span>
+                    <strong data-en="Immersive">沉浸模式</strong>
+                    <small data-en="Start with your wallpaper and a quote. Scroll down for bookmarks and history.">先看壁纸和一言，下滑查看收藏夹和历史记录。</small>
+                </label>
+                <label class="mode">
+                    <input type="radio" name="mode" id="efficiencyMode">
+                    <span class="preview tiles" aria-hidden="true"></span>
+                    <strong data-en="Efficient">效率模式</strong>
+                    <small data-en="See bookmarks and history as soon as you open a new tab.">打开新标签页，直接查看收藏夹和历史记录。</small>
+                </label>
+            </fieldset>
+            <section>
+                <label class="row">
+                    <span><strong data-en="Daily quote">一言</strong><small data-en="Show a quote and its source.">在主页显示一句话和出处。</small></span>
+                    <input type="checkbox" role="switch" id="quotesEnabled">
+                </label>
+                <label class="row">
+                    <span><strong data-en="History">历史记录</strong><small data-en="Show browsing history below bookmarks.">在收藏夹下方显示浏览历史。</small></span>
+                    <input type="checkbox" role="switch" id="historyEnabled">
+                </label>
+            </section>
+            <aside>
+                <strong data-en="Personalization">个性化</strong>
+                <small id="hint-immersive" data-en="Select the gear in the lower left, then Personalization to change your wallpaper and text style.">点击主页左下角的齿轮，进入「个性化」设置壁纸和文字样式。</small>
+                <small id="hint-efficient" data-en="Select the gear in the upper right, then Personalization to change the header, wallpaper and text style.">点击一言卡片右上角的齿轮，进入「个性化」设置头图、壁纸和文字样式。</small>
+            </aside>
+            <aside id="search-note" class="search-note">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+                <div>
+                    <strong data-en="Search, right from your browser">搜索，就交给浏览器吧</strong>
+                    <small data-en="Your browser's address bar is already great for searching and opening sites. FavoriteTab focuses on bookmarks, wallpapers, and quotes, so we skip a duplicate search box and keep your new tab uncluttered.">浏览器自带的地址栏已经很好用，搜索、访问网页都可以直接在这里完成。FavoriteTab 专注于收藏、壁纸与一言，不额外添加重复的搜索框，让新标签页保持清爽。</small>
+                </div>
+            </aside>
+            <p role="alert" hidden data-en="Could not save your preferences. Please try again.">未能保存设置，请重试。</p>
+            <footer>
+                <button type="button" id="welcome-skip" data-en="Skip">跳过</button>
+                <button type="submit" data-en="Get started">开始使用</button>
+            </footer>
+        </form>
+        <p id="load-error" role="alert" hidden data-en="Could not load settings. Reload this page to retry.">未能读取设置，请刷新页面重试。</p>
+    </main>
+    <script type="module" src="welcome.js"></script>
+</body>
+</html>

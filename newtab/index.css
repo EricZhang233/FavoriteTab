@@ -1,0 +1,86 @@
+:root {
+    overscroll-behavior-y: none;
+    color-scheme: light dark;
+    --tile-fill: light-dark(white, #2a2a2a);
+    --tile-shadow: light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 20%));
+}
+:root.near-bottom { overscroll-behavior-y: auto; }
+body {
+    margin: 0;
+    padding: 20px;
+    font-family: Arial, sans-serif;
+    width: 100%;
+    box-sizing: border-box;
+    background-color: light-dark(#f7f7f7, #121212);
+    color: light-dark(black, white);
+}
+
+body.starting { visibility: hidden; animation: reveal-startup 0s 450ms forwards; }
+@keyframes reveal-startup { to { visibility: visible; } }
+body:has(#bookmarks) { min-height: 100vh; }
+
+.overlay-scroll { scrollbar-width: none; }
+.overlay-scroll::-webkit-scrollbar { display: none; }
+#scroll-rail {
+    position: fixed;
+    inset: 4px 0 4px auto;
+    width: 12px;
+    z-index: 10;
+    touch-action: none;
+    user-select: none;
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+#scroll-rail:is(.scrolling, :hover, :active) { opacity: 1; }
+#scroll-rail > div::before {
+    content: '';
+    position: absolute;
+    inset: 0 4px;
+    border-radius: 99px;
+    background: light-dark(#30384680, #e4e9f080);
+}
+#scroll-rail:is(:hover, :active) > div::before { inset-inline: 2px; }
+@media (prefers-reduced-motion: reduce) {
+    #scroll-rail { transition: none; }
+}
+@media (forced-colors: active) {
+    .overlay-scroll { scrollbar-width: auto; }
+    .overlay-scroll::-webkit-scrollbar { display: block; }
+    #scroll-rail { display: none; }
+}
+#commands, #editor {
+    border: 1px solid light-dark(#ddd, #444);
+    border-radius: 12px;
+    box-shadow: 0 10px 36px #0003;
+    background: light-dark(white, #242424);
+    color: inherit;
+    font-size: 14px;
+}
+#commands { position: fixed; inset: auto; margin: 0; padding: 4px; width: max-content; }
+:is(#commands, #editor) :is(button, input, select) {
+    font: inherit;
+    color: inherit;
+    padding: 9px 13px;
+    border-radius: 7px;
+    border: 1px solid #8886;
+}
+:is(#commands, #editor) button { cursor: pointer; }
+#commands button { display: block; border: 0; background: transparent; width: 100%; padding: 7px 10px; white-space: nowrap; text-align: start; }
+#commands button:hover { background: #8882; }
+#commands [data-action="remove"] { color: light-dark(#bd2635, #ff929d); }
+#editor { width: min(380px, 80vw); padding: 22px; }
+#editor::backdrop { background: #0005; }
+#editor h2 { margin: 0 0 18px; font-size: 18px; }
+#editor :is(input, select) { display: block; box-sizing: border-box; width: 100%; margin: 6px 0 14px; }
+#editor footer { display: flex; justify-content: end; gap: 8px; }
+#editor #submit { background: #1466bc; color: white; }
+
+
+#toast:not([hidden]) {
+    flex-wrap: wrap;
+    position: fixed; z-index: 100; bottom: 24px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 18px; max-width: 85vw; width: max-content;
+    color: light-dark(#fff, #111); background: light-dark(#252525, #eee); border-radius: 8px;
+    padding: 10px 18px; box-shadow: 0 4px 16px #0003; font-size: 14px;
+}
+#toast button { background: none; color: light-dark(#88ceff, #0067b8); cursor:pointer; border:0; font: inherit; }

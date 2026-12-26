@@ -1,5 +1,5 @@
 import './test-db.mjs';
-import { storePage } from '../settings/inspector.js';
+import { storePage } from '../developer/inspector.js';
 import { recordShown } from '../quotes/quote-recent.js';
 import { snapshot, writeSettings } from '../shared/database.js';
 import test from 'node:test';
@@ -35,19 +35,27 @@ test('developer page displays a read-only FIFO snapshot and shows complete endpo
     });
     globalThis.chrome = {
         storage: {
-            session: { set: async () => {}, get: async () => ({ quoteEvents: [{ time: 123, id: 'demo', state: 'added' }] }) },
+            session: { set: async () => {}, get: async () => ({
+                quoteEvents: [{ time: 123, id: 'demo', state: 'added' }],
+                quoteReadyMs: 0, bookmarkMetrics: { count: 18, ready: 37, ms: 1.2 },
+                historyMetrics: { visits: 21, groups: 3, columns: 2, rows: 15, ms: 6 },
+            }) },
             onChanged: { addListener: fn => { update = fn; } },
         },
         alarms: { get: async () => undefined },
         windows: { getAll: async () => [{}] },
-        runtime: { sendMessage: async () => ({ queuedAt: true }), getManifest: () => ({ background: { service_worker: 'background.js', type: 'module' } }) },
+        runtime: { sendMessage: async () => ({ queuedAt: true }), getManifest: () => ({ background: { service_worker: 'background/worker.js', type: 'module' } }) },
     };
     await recordShown({ text: 'A' }, 'Example', 'demo');
     await recordShown({ text: 'B' }, 'Example', 'another-id');
-    const { showDiagnostics } = await import('../settings/diagnostics.js');
+    const { showDiagnostics } = await import('../developer/diagnostics.js');
     showDiagnostics(true);
     await new Promise(resolve => setTimeout(resolve, 60));
     assert.equal(nodes['dev-notice'].textContent, '');
+    const values = id => nodes['dev-' + id].children.map(row => row.children[1].textContent);
+    assert.deepEqual(values('timings'), ['0 ms', '—', '37 ms', '1.2 ms', '6 ms']);
+    assert.deepEqual(values('render').slice(-2), ['21 / 3', '2 / 15']);
+    assert.deepEqual(values('tasks').slice(-2), ['未安排', '未安排']);
     assert.equal(nodes['dev-count'].textContent, '2 / 100');
     assert.deepEqual(nodes['dev-entries'].children.map(row => row.children[0].textContent), ['first', 'second']);
     const rows = nodes['dev-entries'].children;
@@ -67,4 +75,10 @@ test('developer page displays a read-only FIFO snapshot and shows complete endpo
     update({ quoteQueueChanged: {} });
     await new Promise(resolve => setTimeout(resolve, 160));
     assert.equal(nodes['dev-count'].textContent, '1 / 100');
+    await writeSettings({ minimalMode: true });
+    update({ settingsChanged: {} });
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.equal(values('overview')[0], '沉浸模式');
+    assert.deepEqual(values('timings'), ['0 ms', '—', '37 ms', '1.2 ms', '6 ms']);
+    showDiagnostics(false);
 });

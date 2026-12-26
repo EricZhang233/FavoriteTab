@@ -64,6 +64,11 @@ Click the eye icon to collapse the list. Turn off **History** in **General** to 
 <a id="settings"></a>
 ## Settings and backup
 
+- **Home mode**　Choose Immersive or Efficient in General. Efficient is the default and shows bookmarks and enabled history immediately. Immersive opens with a full-screen wallpaper and a quote at the bottom. Scroll down or click the arrow to reveal bookmarks and history. Scroll back up to restore the cover. Immersive keeps its own image, API, framing and text styles.
+- **Wallpaper cache**　Each API wallpaper has its own persistent queue of up to 20 images. New tabs and timed refreshes take the oldest image, even offline. An empty queue leaves the current image in place until the background worker replenishes it. Changing the API or removing the wallpaper clears its queue.
+- **Personalization**　Adjust the quote card height independently or leave it on Auto. Choose a local photo or HTTPS image API for each wallpaper. Drag or use the arrow keys to frame the image, adjust zoom and click Apply. Hydrogen mode keeps the header sharp and fills the page with a blurred copy of the original image. Turn it off to restore the separate wallpaper.
+- **Automatic framing**　Headers and immersive wallpapers use [Pico](https://github.com/nenadmarkus/pico) and [lbpcascade_animeface](https://github.com/nagadomi/lbpcascade_animeface) locally. Framing considers faces, upper-body contrast and group alignment. When face detection is uncertain, color contrast and edges guide the crop. Only the vertical position changes. Manual adjustments take precedence until the next image.
+- **Refresh**　API images update on each new tab by default or at a custom interval in minutes while the page is visible. Failed requests leave the last saved picture in place.
 - **General**　Follow the browser language or choose Chinese or English. Set how links open and toggle quotes or history.
 - **Import and export**　Extension backups include general preferences and quote configuration. Favorites, history and caches are excluded. Back up your favorites separately through Edge.
 - **Developer options**　Inspect provider responses, the queue, icon cache and raw data. Each cache has its own 10-second reset delay. Check screenshots for URLs, API parameters and personal content before sharing.
@@ -74,6 +79,6 @@ Click the eye icon to collapse the list. Turn off **History** in **General** to 
 
 [Privacy and data flows](../PRIVACY.md) · [Development, tests and releases](../BUILDING.md) · [Release notes](../../.releasenote.md) · [GitHub](https://github.com/EricZhang233/FavoriteTab)
 
-Thanks to Hitokoto, Jinrishici, XY Quotes, DummyJSON and Quotable for content. Configuration files use [js-yaml](../../js-yaml.mjs), with its license in the file header.
+Thanks to Hitokoto, Jinrishici, XY Quotes, DummyJSON and Quotable for content. Configuration files use [js-yaml](../../vendor/js-yaml.mjs), with its license in the file header.
 
 EricSoft · [GPL v3](../../LICENSE) · [NoClaude](../../LICENSE.NoClaude)

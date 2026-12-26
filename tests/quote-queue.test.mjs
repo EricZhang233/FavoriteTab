@@ -109,12 +109,13 @@ test('empty tabs wait for the background, which wakes without an open tab', asyn
         storage: { session, onChanged },
         windows: { getAll: async ({ windowTypes }) => windows.filter(w => windowTypes.includes(w.type)), onCreated, onRemoved },
         runtime: { onMessage, onStartup, onInstalled: event(), sendMessage: async msg => onMessage.emit(msg) },
+        action: { onClicked: event() },
         alarms: { create: async name => alarms.add(name), clear: async name => alarms.delete(name), onAlarm },
     };
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     t.after(() => { delete navigator.locks; delete navigator.onLine; delete globalThis.chrome; });
     const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ hitokoto: 'online' }));
-    await import('../background.js');
+    await import('../background/worker.js');
     const config = { quoteItems: (await import('../quotes/hitokoto.js')).defaultQuotes };
     const tick = () => new Promise(resolve => setTimeout(resolve, 60));
     const result = await loadQuote(signal, config);

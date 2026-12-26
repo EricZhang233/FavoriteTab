@@ -105,6 +105,7 @@ export function createManager(grid, folders, refresh) {
     url.oninput = () => url.setCustomValidity('');
     get('cancel').onclick = () => editor.close();
     document.addEventListener('contextmenu', event => {
+        if (document.body.classList.contains('minimal') && !event.target.closest('#collections')) return;
         if (!roots || busy || editor.open || event.shiftKey || event.target.closest('#hitokoto-container, #commands, #toast, #history')) return;
         const location = event.target.closest('.folder-panel')?.dataset.folderId;
         const item = tile(event);

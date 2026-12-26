@@ -1,13 +1,15 @@
 import { setupAbout } from './about.js';
-import { bookmarkMessages } from './optionlang.js';
+import { setupPersonalization } from '../personalization/editor.js';
+import { bookmarkMessages, quoteMessages } from '../shared/messages.js';
 import { setupBookmarkTools } from '../bookmarks/bookmark-tools.js';
 import { backupSettings, readBackup, restoreSettings } from './settings-backup.js';
 import { renderPreferences } from './options.js';
-import { showDiagnostics } from './diagnostics.js';
+import { showDiagnostics } from '../developer/diagnostics.js';
 import { presets } from '../quotes/hitokoto.js';
-import { quoteMessages } from './optionlang.js';
 import { renderQuoteSettings } from '../quotes/quote-settings.js';
+import { applyColorMode } from '../personalization/color-mode.js';
 import { observeSettings, saveSetting } from '../shared/settings.js';
+import { report } from '../shared/actions.js';
 import { exportQuotes, prepareImport, quoteHeader } from '../quotes/quote-yaml.js';
 
 const get = id => document.getElementById(id);
@@ -197,6 +199,7 @@ const version = chrome.runtime.getManifest().version;
 get('version').textContent = version;
 get('about-version').textContent = 'v' + version;
 const renderAbout = setupAbout(get, version, tr);
+const showPersonalization = setupPersonalization();
 
 function renderPage() {
     const active = links.find(link => link.hash === location.hash) ?? links[0];
@@ -212,6 +215,7 @@ function renderPage() {
     }
     if (active.hash === '#sources' && currentSettings) renderQuoteSettings(currentSettings);
     showDiagnostics(active.hash === '#developer');
+    if (active.hash === '#personalization' && currentSettings) showPersonalization(currentSettings);
 }
 window.addEventListener('hashchange', () => {
     renderPage();
@@ -221,6 +225,7 @@ window.addEventListener('hashchange', () => {
 const labels = [...document.querySelectorAll('[data-en]')].map(node => [node, node.textContent]);
 observeSettings(settings => {
     currentSettings = settings;
+    applyColorMode(settings.colorMode);
     const changed = items !== settings.quoteItems;
     items = settings.quoteItems;
     zh = settings.userLang === 'zh';

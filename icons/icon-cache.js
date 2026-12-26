@@ -1,4 +1,4 @@
-import { transaction, result, pulse } from './database.js';
+import { transaction, result, pulse } from '../shared/database.js';
 const lifetime = 24 * 60 * 60 * 1000;
 const retry = 5 * 60 * 1000;
 const pending = new Map();

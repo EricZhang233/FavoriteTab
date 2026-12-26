@@ -5,22 +5,34 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NewTab</title>
     <link rel="icon" type="image/png" href="assets/icon-32.png">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="newtab/index.css">
+    <link rel="stylesheet" href="bookmarks/grid.css">
+    <link rel="stylesheet" href="quotes/card.css">
+    <link rel="stylesheet" href="history/history.css">
+    <link rel="stylesheet" href="personalization/wallpaper-view.css">
 </head>
-<body>
+<body class="starting">
     <div id="hitokoto-container">
-        <a id="settings-button" href="settings.html" rel="noopener noreferrer" aria-label="设置">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M10 2h4l.6 2.6 2 .9 2.4-1.2 2.7 3-1.5 2.2.6 2.1 2.2 1.3-1 3.8-2.7.1-1.5 1.6.2 2.6-3.7 1.4-1.6-2.1h-2.1L9 22.4 5.4 21l.2-2.7-1.4-1.6-2.7-.2-.8-3.8 2.3-1.2.6-2.1-1.3-2.2 2.8-2.9 2.3 1.2 2-.9Z"/>
-                <circle cx="12" cy="12" r="3.6"/>
-            </svg>
-        </a>
         <span id="quote-line-probe" aria-hidden="true">&#x3000;</span>
         <p id="hitokoto-text">&#x3000;</p>
         <div class="quote-footer">
+        <a id="settings-button" href="settings.html" rel="noopener noreferrer" aria-label="设置">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use class="gear-outline" href="#gear-shape"/>
+                <g id="gear-shape">
+                <path d="M10 2h4l.6 2.6 2 .9 2.4-1.2 2.7 3-1.5 2.2.6 2.1 2.2 1.3-1 3.8-2.7.1-1.5 1.6.2 2.6-3.7 1.4-1.6-2.1h-2.1L9 22.4 5.4 21l.2-2.7-1.4-1.6-2.7-.2-.8-3.8 2.3-1.2.6-2.1-1.3-2.2 2.8-2.9 2.3 1.2 2-.9Z"/>
+                <circle cx="12" cy="12" r="3.6"/>
+                </g>
+            </svg>
+        </a>
             <a class="clock-link" href="https://time.is/" rel="noopener noreferrer" title="time.is">
                 <time id="local-clock"></time>
             </a>
+            <button id="show-collections" type="button" aria-controls="collections">
+                <svg viewBox="0 0 1024 1024" width="20" height="20" aria-hidden="true" fill="currentColor">
+                    <path d="M81.7 276.8c5.1 0 10.2 2 14.1 5.9L512 698.9l416.2-416.2c7.8-7.8 20.5-7.8 28.3 0s7.8 20.5 0 28.3L526.1 741.3c-7.8 7.8-20.5 7.8-28.3 0L67.5 311c-7.8-7.8-7.8-20.5 0-28.3 3.9-3.9 9.1-5.9 14.2-5.9z"/>
+                </svg>
+            </button>
             <p id="hitokoto-from">&#x3000;</p>
         </div>
     </div>
@@ -35,6 +47,7 @@
             <footer><button type="button" id="cancel"></button><button id="submit"></button></footer>
         </form>
     </dialog>
+    <main id="collections">
     <div class="grid-container" id="bookmarks"></div>
     <section id="history" aria-labelledby="history-title" hidden>
         <header>
@@ -53,6 +66,7 @@
         <div id="history-groups"></div>
         <button id="history-more" type="button" hidden></button>
     </section>
-    <script type="module" src="newtab.js"></script>
+    </main>
+    <script type="module" src="newtab/index.js"></script>
 </body>
 </html>

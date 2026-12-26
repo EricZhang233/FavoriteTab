@@ -7,17 +7,23 @@ document.body.append(rail);
 document.documentElement.classList.add('overlay-scroll');
 
 let range, travel, offset, idle, grab;
+let start = 0;
+
+export function setScrollStart(value) {
+    start = value;
+    update();
+}
 
 function update() {
     const viewport = document.documentElement.clientHeight;
-    const total = document.scrollingElement.scrollHeight;
+    const total = document.scrollingElement.scrollHeight - start;
     range = total - viewport;
-    rail.hidden = range <= 0;
+    rail.hidden = range <= .5 || scrollY < start - .5;
     if (rail.hidden) return;
     const height = rail.clientHeight;
     const length = Math.min(height, Math.max(32, height * viewport / total));
     travel = height - length;
-    offset = travel * scrollY / range;
+    offset = travel * Math.min(1, Math.max(0, (scrollY - start) / range));
     thumb.style.height = length + 'px';
     thumb.style.transform = 'translateY(' + offset + 'px)';
 }
@@ -33,9 +39,9 @@ new ResizeObserver(update).observe(document.body);
 update();
 
 function drag(event) {
-    if (grab === undefined || !travel) return;
+    if (rail.hidden || grab === undefined || !travel) return;
     const y = event.clientY - rail.getBoundingClientRect().top - grab;
-    window.scrollTo(0, range * Math.min(1, Math.max(0, y / travel)));
+    window.scrollTo(0, start + range * Math.min(1, Math.max(0, y / travel)));
 }
 
 rail.onpointerdown = event => {

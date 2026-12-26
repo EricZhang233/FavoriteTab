@@ -9,13 +9,13 @@ if ($Tag -cnotmatch '^v[0-9]+(\.[0-9]+){2,3}$' -or $Tag -cne "v$($manifest.versi
     throw 'Release tag does not match manifest.json'
 }
 if ($manifest.manifest_version -ne 3) { throw 'Expected Manifest V3' }
-$files = @('manifest.json','newtab.html','newtab.js','styles.css','settings.html','background.js','js-yaml.mjs','LICENSE','LICENSE.NoClaude')
-foreach ($folder in 'assets','bookmarks','history','quotes','settings','shared','_locales') {
+$files = @('manifest.json','newtab.html','newtab/welcome.html','settings.html','LICENSE','LICENSE.NoClaude')
+foreach ($folder in 'assets','background','bookmarks','developer','history','icons','newtab','personalization','quotes','settings','shared','vendor','_locales') {
     $files += Get-ChildItem -LiteralPath "$root/$folder" -File -Recurse | Where-Object {
-        $_.Extension -in '.js','.css','.json','.png','.svg','.mjs'
+        $_.Extension -in '.js','.css','.json','.png','.svg','.mjs' -or $_.Name -in 'lbpcascade_animeface.xml','facefinder.bin'
     } | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\','/') }
 }
-foreach ($file in $manifest.chrome_url_overrides.newtab,$manifest.options_ui.page,$manifest.background.service_worker,$manifest.icons.'128',"_locales/$($manifest.default_locale)/messages.json") {
+foreach ($file in $manifest.chrome_url_overrides.newtab,$manifest.options_ui.page,$manifest.background.service_worker,$manifest.icons.'128',"_locales/$($manifest.default_locale)/messages.json",'personalization/models/facefinder.bin','personalization/models/lbpcascade_animeface.xml') {
     if ($file -cnotin $files) { throw "Missing runtime file $file" }
 }
 $directory = [IO.Directory]::CreateDirectory($OutputDirectory).FullName

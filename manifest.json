@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "__MSG_extensionName__",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "author": "EricZhang",
     "description": "__MSG_extensionDescription__",
     "default_locale": "zh_CN",
@@ -13,6 +13,9 @@
         "storage"
     ],
     "host_permissions": ["<all_urls>"],
+    "action": {
+        "default_title": "__MSG_openHomepage__"
+    },
     "options_ui": { "page": "settings.html", "open_in_tab": true },
     "chrome_url_overrides": {
         "newtab": "newtab.html"
@@ -26,7 +29,7 @@
         "256": "assets/icon-256.png"
     },
     "background": {
-        "service_worker": "background.js",
+        "service_worker": "background/worker.js",
         "type": "module"
     },
     "minimum_chrome_version": "116"

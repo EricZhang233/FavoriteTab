@@ -1,4 +1,4 @@
-import { loadIcon } from '../shared/icons.js';
+import { loadIcon } from '../icons/icons.js';
 import { openFilters } from './quote-filters.js';
 import { customEndpoint, presets, sourceHome, requestQuote } from './hitokoto.js';
 import { saveSetting } from '../shared/settings.js';

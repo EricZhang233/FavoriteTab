@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { load } from '../js-yaml.mjs';
+import { load } from '../vendor/js-yaml.mjs';
 import gate from '../.github/scripts/gate.cjs';
 import edge from '../.github/scripts/edge.cjs';
 

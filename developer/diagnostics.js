@@ -1,7 +1,10 @@
 import { setupInspector } from './inspector.js';
+import { storageUsage, formatUsage } from './storage-usage.js';
 import { snapshot, databaseName, schema } from '../shared/database.js';
-import { iconStats } from '../shared/icon-cache.js';
-import { cacheMessages } from './optionlang.js';
+import { iconStats } from '../icons/icon-cache.js';
+import { slots } from '../personalization/wallpapers.js';
+import { wallpaperSnapshot, wallpaperPreview, wallpaperLimit } from '../personalization/wallpaper-queue.js';
+import { cacheMessages } from '../shared/messages.js';
 import { recentLimit } from '../quotes/quote-recent.js';
 import { quoteLineLimit } from '../quotes/quote-layout.js';
 import { presets } from '../quotes/hitokoto.js';
@@ -41,6 +44,11 @@ const tr = (cn, en) => document.documentElement.lang === 'zh' ? cn : en;
 const date = ms => ms ? new Date(ms).toLocaleString() : '—';
 const size = bytes => bytes.toLocaleString() + ' B';
 const toggle = on => on ? tr('开启', 'On') : tr('关闭', 'Off');
+const wallpaperNames = () => ({
+    header: tr('头图', 'Quote header'),
+    page: tr('首页背景', 'Page background'),
+    minimal: tr('沉浸模式壁纸', 'Immersive wallpaper'),
+});
 
 function node(tag, text) {
     const el = document.createElement(tag);
@@ -181,7 +189,123 @@ function renderIcons(stats, { hits = 0, negativeHits = 0, misses = 0 } = {}) {
     }
 }
 
-for (const key of ['queue', 'icons']) {
+const pictureRows = new Map();
+let pictures;
+function releasePicture(row) {
+    row.token = null;
+    if (row.url) URL.revokeObjectURL(row.url);
+    row.url = null;
+    row.preview.replaceChildren();
+}
+
+function pictureRow(slot, entry) {
+    const item = node(entry.id ? 'div' : 'li'), details = node('details'), summary = node('summary');
+    const preview = node('div'), fields = node('dl');
+    const row = { item, preview, details };
+    const dimensions = entry.width && entry.height ? entry.width + ' × ' + entry.height : '—';
+    const bytes = entry.bytes == null ? tr('图片数据缺失', 'Image data missing') : size(entry.bytes);
+    const faces = entry.candidates === undefined ? tr('未检测', 'Not scanned') :
+        entry.candidates === null ? tr('检测失败', 'Detection failed') : tr('人脸', 'Faces') + ' ' + entry.faces;
+    summary.textContent = [entry.id ? tr('当前图片', 'Current image') : date(entry.queuedAt), dimensions, bytes, faces].join(' · ');
+    rows(fields, [
+        ['SHA-256', entry.hash ?? '—'], ['MIME', entry.mime || '—'],
+        ...Object.entries(entry).filter(([key]) => !['hash', 'mime', 'bytes', 'faces', 'candidates'].includes(key))
+            .map(([key, value]) => [key, String(value)]),
+        ...(entry.candidates ?? []).map((face, i) => ['faces[' + i + ']', JSON.stringify(face)]),
+    ]);
+    details.append(summary, preview, fields);
+    item.append(details);
+    details.ontoggle = async () => {
+        releasePicture(row);
+        if (!details.open || !details.isConnected) return;
+        const token = row.token = Symbol();
+        try {
+            const blob = await wallpaperPreview(slot, entry);
+            if (token !== row.token || !details.isConnected) return;
+            if (!blob) throw Error('missing');
+            const img = node('img');
+            img.alt = summary.textContent;
+            img.onerror = () => { if (row.token === token) preview.textContent = tr('图片解码失败', 'Image decoding failed'); };
+            img.src = row.url = URL.createObjectURL(blob);
+            preview.replaceChildren(img);
+        } catch {
+            if (row.token === token) preview.textContent = tr('预览不可用', 'Preview unavailable');
+        }
+    };
+    return row;
+}
+
+function renderPictures() {
+    const list = get('wallpaper-list');
+    const open = pictures && get('wallpaper-details').open;
+    const used = new Set();
+    const names = wallpaperNames();
+    const groups = open ? slots.map((slot, index) => {
+        const { current, entries } = pictures[index];
+        const group = node('div'), queue = node('ol');
+        group.append(node('h3', names[slot] + ' · ' + entries.length + ' / ' + wallpaperLimit));
+        for (const entry of current ? [current, ...entries] : entries) {
+            const key = [slot, document.documentElement.lang, entry.id ?? entry.hash, entry.queuedAt].join(':');
+            used.add(key);
+            if (!pictureRows.has(key)) pictureRows.set(key, pictureRow(slot, entry));
+            (entry.id ? group : queue).append(pictureRows.get(key).item);
+        }
+        group.append(entries.length ? queue : node('small', tr('队列为空', 'Queue empty')));
+        return group;
+    }) : [];
+    for (const [key, row] of pictureRows) if (!used.has(key)) {
+        releasePicture(row);
+        pictureRows.delete(key);
+    }
+    list.replaceChildren(...groups);
+}
+get('wallpaper-details').ontoggle = renderPictures;
+
+function renderWallpapers(snapshots, session, settings, windows) {
+    const queues = snapshots.map(snapshot => snapshot.entries);
+    const names = wallpaperNames();
+    const total = queues.reduce((sum, entries) => sum + entries.length, 0);
+    get('wallpaper-count').textContent = total + ' / ' + wallpaperLimit * slots.length;
+    get('wallpaper-capacity').max = wallpaperLimit * slots.length;
+    get('wallpaper-capacity').value = total;
+    const states = {
+        added: tr('已入队', 'Queued'),
+        duplicate: tr('重复或队列已满', 'Duplicate or full'),
+        error: tr('补充失败', 'Refill failed'),
+    };
+    const data = [
+        [tr('队列图片总量', 'Queued image data'), size(queues.flat().reduce((n, entry) => n + (entry.bytes ?? 0), 0))],
+    ];
+    for (const [index, slot] of slots.entries()) {
+        const entries = queues[index];
+        const bytes = entries.reduce((sum, entry) => sum + (entry.bytes ?? 0), 0);
+        const { current } = snapshots[index];
+        const stats = session['wallpaperStats:' + slot];
+        const latest = current?.api && stats?.queueId === current.queueId ? stats : null;
+        const paused = (slot === 'minimal') !== settings.minimalMode || (slot === 'page' && snapshots[0].current?.hydrogen);
+        const status = !current ? tr('未设置', 'Unset') : !current.api ? tr('本地图片', 'Local image') :
+            paused || !windows.length ? tr('已暂停', 'Paused') : session['cacheReset:wallpapers']?.resumeAt > Date.now() ? tr('重置中', 'Resetting') :
+            entries.length >= wallpaperLimit ? tr('已满', 'Full') : !navigator.onLine ? tr('离线', 'Offline') : tr('已启用', 'Enabled');
+        data.push(
+            [names[slot], [status, entries.length + ' / ' + wallpaperLimit, size(bytes)].join(' · ')],
+        );
+        if (current) data.push([tr('当前图片', 'Current image'), [date(current.updated), current.width + ' × ' + current.height,
+            size(current.bytes ?? 0), current.api ? current.minutes ? current.minutes + ' min' : tr('每次打开', 'On open') : null].filter(Boolean).join(' · ')]);
+        if (latest) {
+            data.push([tr('最近补充', 'Latest refill'), [states[latest.state] ?? latest.state, date(latest.time), latest.duration + ' ms',
+                latest.errorName && latest.phase + ' · ' + latest.errorName].filter(Boolean).join(' · ')]);
+            if (latest.timing) data.push([tr('阶段耗时', 'Stage timing'), [...Object.entries(latest.timing).map(([k, v]) => k + ' ' + v + ' ms'),
+                'misses ' + latest.misses].join(' · ')]);
+        }
+    }
+    rows(get('wallpaper-stats'), data);
+    if (pictures !== snapshots) {
+        pictures = snapshots;
+        renderPictures();
+    }
+}
+
+for (const key of ['queue', 'icons', 'wallpapers']) {
     const button = get('clear-' + key);
     button.onclick = async () => {
         const status = get(key + '-status');
@@ -200,26 +324,78 @@ for (const key of ['queue', 'icons']) {
         } finally {
             clearing.delete(key);
             if (key === 'icons') iconSnapshot = null;
+            if (key === 'wallpapers') pictures = null;
             await refresh();
         }
     };
+}
+
+function renderRuntime(settings, items, session, windows, alarm, wallpaperAlarm) {
+    const { bookmarkMetrics: bm, historyMetrics: hm, quoteLayout: layout } = session;
+    const ms = value => Number.isFinite(value) ? value + ' ms' : '—';
+    const enabled = settings.hitokotoSource !== 'off';
+    const history = settings.historyEnabled && settings.showHistory;
+    const scheduled = task => task ? date(task.scheduledTime) : tr('未安排', 'Not scheduled');
+    const now = new Date();
+    get('updated').textContent = tr('更新于 ', 'Updated ') + now.toLocaleTimeString();
+    get('updated').title = now.toLocaleString();
+    rows(get('overview'), [
+        [tr('主页模式', 'Home mode'), settings.minimalMode ? tr('沉浸模式', 'Immersive') : tr('效率模式', 'Efficient')],
+        [tr('一言', 'Quotes'), toggle(enabled)],
+        [tr('启用的一言项目', 'Enabled entries'), items.filter(item => item.enabled).length + ' / ' + items.length],
+        [tr('历史记录', 'History'), !settings.historyEnabled ? toggle(false) :
+            settings.showHistory ? tr('显示', 'Visible') : tr('隐藏', 'Hidden')],
+    ]);
+    rows(get('timings'), [
+        [tr('一言加载', 'Quote load'), ms(enabled ? session.quoteReadyMs : null)],
+        [tr('壁纸读取与解码', 'Wallpaper load and decode'), ms(session.wallpaperReadyMs)],
+        [tr('启动至收藏就绪', 'Navigation to bookmarks'), ms(bm?.ready)],
+        [tr('收藏渲染', 'Bookmark render'), ms(bm?.ms)],
+        [tr('历史最近批次', 'Last history batch'), ms(history ? hm?.ms : null)],
+    ]);
+    rows(get('render'), [
+        [tr('一言排版宽度', 'Quote width'), enabled && layout ? layout.width + ' px' : '—'],
+        [tr('一言字体', 'Quote font'), enabled && layout ? layout.font : '—'],
+        [tr('收藏首层项目', 'Top-level bookmarks'), bm?.count ?? '—'],
+        [tr('历史访问 / 分组', 'Visits / groups'), history && hm ? hm.visits + ' / ' + hm.groups : '—'],
+        [tr('历史列数 / 已渲染行', 'Columns / rendered rows'), history && hm ? hm.columns + ' / ' + hm.rows : '—'],
+    ]);
+    rows(get('tasks'), [
+        [tr('浏览器网络', 'Browser network'), navigator.onLine ? tr('在线', 'Online') : tr('离线', 'Offline')],
+        [tr('普通窗口', 'Normal windows'), windows.length],
+        [tr('一言唤醒', 'Quote wakeup'), scheduled(alarm)],
+        [tr('壁纸唤醒', 'Wallpaper wakeup'), scheduled(wallpaperAlarm)],
+    ]);
 }
 
 async function refresh() {
     if (!visible || document.hidden) return;
     const current = ++revision;
     try {
-        const [local, session, icons, alarm, windows] = await Promise.all([
-            snapshot(), chrome.storage.session.get({ quoteEvents: [], quoteLayout: null, quoteStats: null, iconMetrics: {}, 'cacheReset:queue': null, 'cacheReset:icons': null, bookmarkMetrics: null, historyMetrics: null, quoteReadyMs: null }),
+        const wallpaperSession = Object.fromEntries(slots.map(slot => ['wallpaperStats:' + slot, null]));
+        wallpaperSession.wallpaperReadyMs = null;
+        const [local, session, icons, alarm, windows, wallpapers, wallpaperAlarm, usage] = await Promise.all([
+            snapshot(), chrome.storage.session.get({ quoteEvents: [], quoteLayout: null, quoteStats: null, iconMetrics: {}, 'cacheReset:queue': null, 'cacheReset:icons': null, 'cacheReset:wallpapers': null, bookmarkMetrics: null, historyMetrics: null, quoteReadyMs: null, ...wallpaperSession }),
             iconSnapshot ??= iconStats(), chrome.alarms.get('quote-refill'), chrome.windows.getAll({ windowTypes: ['normal'] }),
+            pictures ?? Promise.all(slots.map(wallpaperSnapshot)), chrome.alarms.get('wallpaper-refill'),
+            storageUsage(),
         ]);
         const state = { ...localDefaults, ...local, quoteLayout: session.quoteLayout };
         const bytes = new Blob([JSON.stringify(state.quoteQueue)]).size;
         const configBytes = new Blob([JSON.stringify(state.quoteItems)]).size;
         if (current !== revision || !visible) return;
+        get('usage-total').textContent = usage.total === null ? '—' : '≈ ' + formatUsage(usage.total);
+        rows(get('usage'), [
+            [tr('持久存储合计（估算）', 'Persistent total (estimated)'), usage.total === null ? '—' : size(usage.total)],
+            [tr('扩展源（含 IndexedDB）', 'Extension origin (incl. IndexedDB)'), formatUsage(usage.origin)],
+            ['chrome.storage.local', formatUsage(usage.local)],
+            ['chrome.storage.sync', formatUsage(usage.sync)],
+            [tr('会话内存（另计）', 'Session memory (separate)'), formatUsage(usage.session)],
+        ]);
         const items = withPresets(state.quoteItems);
         const queue = state.quoteQueue;
-        for (const [key, count] of [['queue', queue.length], ['icons', icons.count]]) {
+        const wallpaperCount = wallpapers.reduce((sum, snapshot) => sum + snapshot.entries.length, 0);
+        for (const [key, count] of [['queue', queue.length], ['icons', icons.count], ['wallpapers', wallpaperCount]]) {
             const reset = session['cacheReset:' + key];
             showReset(key, reset);
             const button = get('clear-' + key);
@@ -227,26 +403,12 @@ async function refresh() {
             button.disabled = !count || clearing.has(key) || reset?.resumeAt > Date.now();
         }
         renderIcons(icons, session.iconMetrics);
-        const layout = state.quoteLayout;
         const enabled = state.hitokotoSource !== 'off';
         const byKey = new Map(items.map(item => [signature(item), item]));
         const manifest = chrome.runtime.getManifest();
         const settings = normalize(state);
-        const bm = session.bookmarkMetrics, hm = session.historyMetrics;
-        rows(get('runtime'), [
-            [tr('收藏首层项目 / 渲染', 'Top-level bookmarks / render'), bm ? bm.count + ' · ' + bm.ms + ' ms' : '—'],
-            [tr('页面启动至收藏渲染完成', 'Navigation to bookmark render'), bm ? bm.ready + ' ms' : '—'],
-            [tr('最近一言加载耗时', 'Last quote load'), session.quoteReadyMs == null ? '—' : session.quoteReadyMs + ' ms'],
-            [tr('历史访问 / 分组 / 列数', 'Visits / groups / columns'), hm ? [hm.visits, hm.groups, hm.columns].join(' / ') : '—'],
-            [tr('历史最近批次 / 已渲染行', 'Last history batch / rendered rows'), hm ? hm.ms + ' ms · ' + hm.rows : '—'],
-            [tr('一言总开关', 'Show quotes'), toggle(enabled)],
-            [tr('启用项目', 'Enabled entries'), items.filter(i => i.enabled).length + ' / ' + items.length],
-            [tr('浏览器网络状态', 'Browser network'), navigator.onLine ? tr('在线', 'Online') : tr('离线', 'Offline')],
-            [tr('普通窗口数', 'Normal windows'), windows.length],
-            [tr('后台定时唤醒', 'Scheduled wakeup'), alarm ? date(alarm.scheduledTime) : tr('未安排', 'Not scheduled')],
-            [tr('最近上报的排版', 'Last reported layout'), layout ? layout.width + ' px · ' + layout.font : '—'],
-            [tr('数据更新时间', 'Snapshot'), date(Date.now())],
-        ]);
+        renderRuntime(settings, items, session, windows, alarm, wallpaperAlarm);
+        renderWallpapers(wallpapers, session, settings, windows);
         get('count').textContent = queue.length + ' / ' + limit;
         get('capacity').max = limit;
         get('capacity').value = queue.length;
@@ -300,8 +462,10 @@ export function showDiagnostics(show) {
         countdowns.clear();
         inspector?.close();
         iconSnapshot = iconEntries = null;
+        pictures = null;
+        renderPictures();
         get('icon-list').replaceChildren();
-        for (const key of ['queue', 'icons']) get(key + '-status').textContent = '';
+        for (const key of ['queue', 'icons', 'wallpapers']) get(key + '-status').textContent = '';
     }
     visible = show;
     if (show) refresh();
@@ -313,9 +477,14 @@ function schedule() {
     timer = setTimeout(refresh, 120);
 }
 
-get('refresh').onclick = () => { iconSnapshot = null; inspector?.refresh(); refresh(); };
-chrome.storage.onChanged.addListener(changes => {
-    for (const key of ['queue', 'icons']) {
+get('refresh').onclick = () => { pictures = iconSnapshot = null; inspector?.refresh(); refresh(); };
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' || area === 'sync') schedule();
+    if (changes.wallpaperReady || changes.wallpaperChanged || changes['cacheReset:wallpapers'] || changes.settingsChanged) {
+        pictures = null;
+        revision++;
+    }
+    for (const key of ['queue', 'icons', 'wallpapers']) {
         const change = changes['cacheReset:' + key];
         if (!change) continue;
         showReset(key, change.newValue);
@@ -326,7 +495,7 @@ chrome.storage.onChanged.addListener(changes => {
         iconSnapshot = null;
         schedule();
     }
-    if (Object.keys(changes).some(key => key.startsWith('quote') || key === 'settingsChanged' || key.endsWith('Metrics'))) schedule();
+    if (Object.keys(changes).some(key => key.startsWith('quote') || key.startsWith('wallpaper') || key === 'settingsChanged' || key.endsWith('Metrics'))) schedule();
 });
 for (const event of ['online', 'offline', 'focus']) window.addEventListener(event, schedule);
 document.addEventListener('visibilitychange', schedule);

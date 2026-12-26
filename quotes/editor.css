@@ -1,0 +1,88 @@
+#quote-preview { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 10px; }
+#quote-summary { white-space: pre-line; overflow-wrap: anywhere; margin-bottom: 12px; }
+.entries:not(:empty) { margin: 12px calc(-1 * var(--pad)) -14px; border-radius: 0 0 10px 10px; overflow: hidden; }
+.entries > div { border-top: 1px solid var(--line); padding: 10px var(--pad); min-height: var(--row-height); box-sizing: border-box; }
+.entries > div:hover { background: #8881; }
+.entries > div, .entry-name, #quote-actions:not([hidden]), .quote-buttons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.entries > div > :is(img, svg) { width: 20px; height: 20px; flex: none; margin-right: 6px; }
+.entries > div > img { object-fit: contain; border-radius: 4px; }
+.entries > div > svg { opacity: .75; }
+.entry-name { min-width: 0; flex: 1; min-height: 32px; justify-content: center; }
+.entry-name > span { font-weight: 600; }
+label.entry-name { cursor: pointer; justify-content: start; }
+div.entry-name { flex-direction: column; align-items: flex-start; gap: 1px; }
+div.entry-name > * { max-width: 100%; }
+.entry-name a { display: block; font-size: 12px; color: var(--secondary); }
+.entry-name a:hover { text-decoration: underline; color: var(--accent); }
+.entry-name :is(a, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entries input { flex: none; margin-inline-start: 8px; }
+
+.entries button { min-width: 32px; background: transparent; border-color: transparent; padding: 0; height: 32px; display: grid; place-items: center; }
+.entries button svg { width: 17px; height: 17px; }
+#quote-actions { flex-wrap: wrap; }
+#quote-actions button { white-space: nowrap; }
+#quote-editor { min-width: 0; padding: 0; border: 0; margin: 0; }
+#quote-editor label { display: block; margin: 8px 0 4px; }
+#quote-editor :is(input, textarea) {
+    width: 100%;
+    display: block;
+    box-sizing: border-box;
+    font: inherit;
+    padding: 6px 9px;
+    color: inherit;
+    background: Field;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    resize: vertical;
+}
+#quote-details small:not(:empty) { display: block; margin-top: 6px; opacity: .8; }
+.quote-buttons { margin-top: 8px; justify-content: end; }
+#quote-details #applyQuote { background: var(--accent); color: var(--accent-text); }
+#filters {
+    width: min(390px, calc(100vw - 76px));
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: Canvas;
+    color: inherit;
+    box-shadow: 0 12px 42px #0003;
+}
+#filters::backdrop { background: #0004; }
+#filters .actions { margin-top: 22px; justify-content: end; }
+#filters .actions button:first-child { margin-right: auto; }
+#filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+#filter-fields > :not(.length) { grid-column: 1 / -1; }
+#filter-fields :is(input:not([type=checkbox]), select) {
+    display: block; width: 100%; box-sizing: border-box; margin-top: 5px; padding: 7px;
+    font: inherit; color: inherit; background: Field;
+    border: 1px solid var(--line); border-radius: 5px;
+}
+#filter-fields fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
+#filter-fields legend { padding: 0; margin-bottom: 6px; }
+#filter-fields fieldset div { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+#filter-fields fieldset label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#filter-fields input[type=checkbox] { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; flex: none; }
+#quote-preview fieldset { border: 0; margin: 14px 0; padding: 0; min-width: 0; }
+#quote-preview legend { padding: 0; margin-bottom: 7px; font-weight: 600; }
+#quote-preview label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#quote-preview input { margin: 0; accent-color: var(--accent); }
+#import-name { overflow-wrap: anywhere; }
+#mode-note { font-size: 13px; }
+#quote-preview button:disabled { opacity: .45; cursor: default; }
+
+.poetry { max-height: min(50vh, 420px); overflow-y: auto; scrollbar-width: thin; }
+.poetry > div { padding: 10px 6px; }
+.poetry label:not(.poetry-parent) { padding-inline-start: 16px; }
+.poetry input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.poetry > div + div { border-top: 1px solid var(--line); }
+.poetry-parent { grid-column: 1 / -1; font-weight: 600; }
+.poetry label { overflow-wrap: anywhere; }
+.selection-tools { display: flex; gap: 8px; margin: 2px 0 10px; }
+.selection-tools button { min-width: 0; padding: 3px 12px; font-size: 13px; }
+
+#test-api { margin-top:10px; }
+#api-preview { white-space:pre-wrap; overflow-wrap:anywhere; }

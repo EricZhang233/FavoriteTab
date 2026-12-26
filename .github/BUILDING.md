@@ -27,12 +27,17 @@ npm run test:browser
 
 | 路径 | 职责 |
 | --- | --- |
-| `newtab.html`、`newtab.js`、`styles.css` | 新标签页、时钟、入口与模块调度 |
-| `background.js`、`quotes/` | 后台唤醒、来源选择、排版、缓存与最近展示记录 |
+| `newtab.html`、`newtab/` | 新标签页入口、布局与模块调度 |
+| `background/worker.js` | 后台唤醒、缓存补充与重置 |
+| `quotes/` | 一言来源、排版、缓存、最近展示记录与配置交换 |
+| `personalization/`、`personalization/models/` | 颜色模式、壁纸配置、缓存、智能取景和本地模型 |
 | `bookmarks/`、`history/` | 收藏读写与撤销、历史分组与按需渲染 |
-| `settings.html`、`settings/` | 常规设置、配置交换、诊断与关于页 |
-| `shared/`、`assets/`、`_locales/` | 共享逻辑、图标和扩展语言资源 |
-| `tests/` | 单元测试和页面回归 |
+| `settings.html`、`settings/` | 设置页入口、常规设置、配置交换与关于页 |
+| `developer/` | 运行诊断、存储统计与数据查看器 |
+| `icons/`、`assets/` | 网站图标获取与缓存、扩展图标资源 |
+| `shared/`、`_locales/` | 共享存储、时钟、交互和语言资源 |
+| `vendor/` | 第三方依赖及内嵌许可证 |
+| `tests/`、`tests/browser/` | 单元测试和页面回归 |
 | `.github/scripts/`、`.github/workflows/` | 打包、校验、发布与商店送审 |
 
 ## 本地校验 ZIP

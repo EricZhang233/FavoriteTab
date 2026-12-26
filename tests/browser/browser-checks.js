@@ -70,7 +70,8 @@ try {
         const aligned = () => {
             const heading = el('h1');
             const left = heading.getBoundingClientRect().left + parseFloat(ui.getComputedStyle(heading).paddingLeft);
-            const cards = [...el('#page-' + page).querySelectorAll('section')];
+            const cards = [...el('#page-' + page).querySelectorAll('section')]
+                .filter(card => card.getClientRects().length);
             return cards.length && cards.every(card => Math.abs(card.getBoundingClientRect().left - left) < 1);
         };
         await verify('Aligned desktop cards ' + page, aligned);

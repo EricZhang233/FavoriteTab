@@ -1,5 +1,6 @@
-import { transaction, result, pulse } from '../shared/database.js';
-import { localDefaults } from '../shared/settings.js';
+import { transaction, result, pulse, storePreferences } from '../shared/database.js';
+import { localDefaults, normalize } from '../shared/settings.js';
+import { initialQuotes } from '../quotes/hitokoto.js';
 
 const key = 'welcome:v2';
 
@@ -13,12 +14,13 @@ export async function finishWelcome(choices) {
         hitokotoSource: choices.quotes ? localDefaults.hitokotoSource : 'off',
         historyEnabled: choices.history
     } : {};
-    const saved = await transaction(['settings'], 'readwrite', async store => {
+    const saved = await transaction(['settings', 'queue'], 'readwrite', async (store, queue) => {
         if (await result(store.get(key)) === true) return false;
-        if (choices) {
-            const prefs = await result(store.get('preferences'));
-            store.put({ ...prefs, ...patch }, 'preferences');
+        const prefs = await result(store.get('preferences')) ?? {};
+        if (!Array.isArray(prefs.quoteItems) && !prefs.quoteRevision) {
+            patch.quoteItems = initialQuotes(normalize(prefs).userLang);
         }
+        if (choices || patch.quoteItems) storePreferences(store, queue, prefs, patch);
         store.put(true, key);
         return true;
     });

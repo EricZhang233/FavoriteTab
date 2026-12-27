@@ -1,8 +1,38 @@
 import { readSettings, pulse } from '../shared/database.js';
-import { analyzePortraits } from './anime-faces.js';
+import { analyzeInWorker } from './analysis-client.js';
 import { fetchWallpaper, prepareWallpaper, readWallpaper, slots } from './wallpapers.js';
 import { clearWallpaperQueues, enqueueWallpaper, wallpaperLimit, wallpaperCount } from './wallpaper-queue.js';
-import { refillDelay } from '../quotes/source-health.js';
+
+export function wallpaperPlan(count, cores = navigator.hardwareConcurrency || 2) {
+    const limit = count < 5 ? 3 : count < 14 ? 2 : 1;
+    return {
+        workers: Math.min(limit, Math.max(1, cores - 1), Math.max(0, wallpaperLimit - count)),
+        delay: count < 5 ? 1500 : count < 14 ? 5000 : 15000
+    };
+}
+
+async function prepare(slot, image, signal) {
+    const started = Date.now(), timing = {};
+    let phase = 'fetch';
+    try {
+        const blob = await fetchWallpaper(image.api, AbortSignal.any([signal, AbortSignal.timeout(20000)]));
+        timing.fetch = Date.now() - started;
+        signal.throwIfAborted();
+        phase = 'prepare';
+        const fresh = await prepareWallpaper(blob);
+        timing.prepare = Date.now() - started - timing.fetch;
+        signal.throwIfAborted();
+        if (slot !== 'page' && image.autoFocus !== false) {
+            phase = 'detect';
+            const start = Date.now();
+            Object.assign(fresh, await analyzeInWorker(fresh.blob, signal));
+            timing.detect = Date.now() - start;
+        }
+        return { fresh, timing, started, phase: 'enqueue' };
+    } catch (error) {
+        return { timing, started, phase, errorName: error.name };
+    }
+}
 
 export function startWallpaperRefill(pause) {
     const jobs = new Map();
@@ -13,37 +43,20 @@ export function startWallpaperRefill(pause) {
         while (!signal.aborted && navigator.onLine !== false) {
             const count = await wallpaperCount(slot);
             if (signal.aborted || count >= wallpaperLimit) return;
-            const started = Date.now();
-            let state, errorName, phase = 'fetch';
-            const timing = {};
-            try {
-                const blob = await fetchWallpaper(image.api, AbortSignal.any([signal, AbortSignal.timeout(20000)]));
-                timing.fetch = Date.now() - started;
-                phase = 'prepare';
-                const fresh = await prepareWallpaper(blob);
-                timing.prepare = Date.now() - started - timing.fetch;
+            const { workers } = wallpaperPlan(count);
+            const batch = Array.from({ length: Math.min(workers, 3 - misses) }, () => prepare(slot, image, signal));
+            for (const task of batch) {
+                const { fresh, started, timing, phase, errorName } = await task;
                 if (signal.aborted) return;
-                if (slot !== 'page' && image.autoFocus !== false) {
-                    phase = 'detect';
-                    const start = Date.now();
-                    Object.assign(fresh, await analyzePortraits(fresh.blob));
-                    timing.detect = Date.now() - start;
-                }
-                if (signal.aborted) return;
-                phase = 'enqueue';
-                state = await enqueueWallpaper(slot, image, fresh) ? 'added' : 'duplicate';
-            } catch (error) {
-                if (signal.aborted) return;
-                state = 'error';
-                errorName = error.name;
+                const state = !fresh ? 'error' : await enqueueWallpaper(slot, image, fresh) ? 'added' : 'duplicate';
+                misses = state === 'added' ? 0 : misses + 1;
+                await pulse('wallpaperStats:' + slot, { state, duration: Date.now() - started, time: Date.now(),
+                    queueId: image.queueId, phase, errorName, timing, misses, concurrency: batch.length });
+                if (signal.aborted || misses >= 3) return;
             }
             const size = await wallpaperCount(slot);
-            misses = state === 'added' ? 0 : misses + 1;
-            await pulse('wallpaperStats:' + slot, { state, duration: Date.now() - started, time: Date.now(),
-                queueId: image.queueId, phase, errorName, timing, misses });
             if (signal.aborted || size >= wallpaperLimit) return;
-            if (misses >= 3) return;
-            await pause(signal, refillDelay(size * 100 / wallpaperLimit));
+            await pause(signal, wallpaperPlan(size).delay);
         }
     }
     async function sync() {

@@ -1,12 +1,58 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resetDatabase } from './test-db.mjs';
+import { transaction, result } from '../shared/database.js';
 import { clearWallpaperQueues, enqueueWallpaper, takeWallpaper, wallpaperCount, wallpaperEntries, wallpaperSnapshot, wallpaperPreview } from '../personalization/wallpaper-queue.js';
 import { readWallpaper, saveWallpaper } from '../personalization/wallpapers.js';
-import { startWallpaperRefill } from '../personalization/wallpaper-refill.js';
+import { startWallpaperRefill, wallpaperPlan } from '../personalization/wallpaper-refill.js';
 
 const photo = n => ({ blob: new Blob([String(n)]), width: 2000, height: 1400, faces: [{ y: n }] });
 const config = { ...photo('current'), api: 'https://example.org/gallery', zoom: 1.5, x: .4, autoFocus: true };
+
+test('missing, malformed and undecodable entries are discarded before committing a wallpaper', async () => {
+    await resetDatabase();
+    await saveWallpaper('minimal', config);
+    const current = await readWallpaper('minimal');
+    for (let n = 1; n <= 4; n++) await enqueueWallpaper('minimal', current, photo(n));
+    const [missing, damaged] = await wallpaperEntries('minimal');
+    await transaction(['settings'], 'readwrite', async store => {
+        store.delete(['wallpaper', 'minimal', missing.hash]);
+        store.put({ ...photo(2), width: 0 }, ['wallpaper', 'minimal', damaged.hash]);
+    });
+    const reject = () => { throw new DOMException('Invalid image', 'EncodingError'); };
+    const next = await takeWallpaper('minimal', current.id, 'test', async blob => {
+        if (await blob.text() === '3') reject();
+    });
+    assert.equal(await next.blob.text(), '4');
+    assert.equal(await wallpaperCount('minimal'), 0);
+    await enqueueWallpaper('minimal', next, photo(5));
+    assert.equal(await takeWallpaper('minimal', next.id, 'test', reject), null);
+    assert.equal((await readWallpaper('minimal')).id, next.id);
+    assert.equal(await wallpaperCount('minimal'), 0);
+});
+
+test('a framing revision retires queued analyses and late workers but retains the original photo', async () => {
+    await resetDatabase();
+    await saveWallpaper('header', config);
+    const old = await readWallpaper('header');
+    await enqueueWallpaper('header', old, photo(1));
+    await transaction(['settings'], 'readwrite', async store => {
+        const image = await result(store.get('wallpaper:header'));
+        delete image.framingVersion;
+        store.put(image, 'wallpaper:header');
+    });
+    const display = await readWallpaper('header', true);
+    assert.equal(display.pendingFraming, true);
+    assert.equal(display.id, old.id);
+    const fresh = await readWallpaper('header');
+    assert.equal(await fresh.blob.text(), 'current');
+    assert.equal(fresh.framingVersion, old.framingVersion);
+    assert.notEqual(fresh.queueId, old.queueId);
+    assert.equal(await wallpaperCount('header'), 0);
+    assert.equal(await enqueueWallpaper('header', old, photo(2)), false);
+    assert.equal(await enqueueWallpaper('header', fresh, photo(2)), true);
+    assert.equal((await readWallpaper('header')).queueId, fresh.queueId);
+});
 
 test('wallpaper FIFO retains 20 distinct photos, rejects the current image and takes atomically', async () => {
     await resetDatabase();
@@ -27,6 +73,22 @@ test('wallpaper FIFO retains 20 distinct photos, rejects the current image and t
     const second = await takeWallpaper('header', first.id);
     assert.equal(await second.blob.text(), '1');
     assert.deepEqual(second.faces, [{ y: 1 }]);
+});
+
+test('foreground mask travels with its own queued image and stays out of diagnostics', async () => {
+    await resetDatabase();
+    await saveWallpaper('minimal', config);
+    const current = await readWallpaper('minimal');
+    const mask = new Uint8Array(4096).fill(77);
+    await enqueueWallpaper('minimal', current, { ...photo(1), mask, segmentMs: 1180 });
+    await enqueueWallpaper('minimal', current, photo(2));
+    const [first] = await wallpaperEntries('minimal');
+    assert.equal(first.maskBytes, 4096);
+    assert.equal(first.segmentMs, 1180);
+    assert.equal('mask' in first, false);
+    const image = await takeWallpaper('minimal', current.id);
+    assert.deepEqual(image.mask, mask);
+    assert.equal((await takeWallpaper('minimal', image.id)).mask, undefined);
 });
 
 test('wallpaper diagnostics expose ordered image metadata without reading image blobs', async () => {
@@ -97,6 +159,14 @@ test('changing source invalidates only its own queue and prevents late arrivals'
     assert.equal(await wallpaperCount('minimal'), 0);
 });
 
+test('wallpaper refill accelerates below five and respects CPU and queue capacity', () => {
+    assert.deepEqual(wallpaperPlan(4, 8), { workers: 3, delay: 1500 });
+    assert.deepEqual(wallpaperPlan(5, 8), { workers: 2, delay: 5000 });
+    assert.deepEqual(wallpaperPlan(14, 8), { workers: 1, delay: 15000 });
+    assert.equal(wallpaperPlan(0, 2).workers, 1);
+    assert.equal(wallpaperPlan(20, 8).workers, 0);
+});
+
 test('background fills only active slots, consumes offline and stops without normal windows', async t => {
     await resetDatabase();
     await saveWallpaper('page', { ...config, autoFocus: false });
@@ -110,10 +180,11 @@ test('background fills only active slots, consumes offline and stops without nor
         alarms: { onAlarm: event(), create: async key => alarms.add(key), clear: async key => alarms.delete(key) },
         storage: { onChanged: event(), session: { set: async () => {} } },
     };
-    globalThis.createImageBitmap = async () => ({ width: 10, height: 10, close() {} });
+    Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 8 });
+    globalThis.createImageBitmap = async blob => ({ blob, width: 10, height: 10, close() {} });
     globalThis.OffscreenCanvas = class {
-        getContext() { return { drawImage() {} }; }
-        async convertToBlob() { return photo(requests).blob; }
+        getContext() { return { drawImage: image => { this.blob = image.blob; } }; }
+        async convertToBlob() { return this.blob; }
     };
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     t.after(() => {
@@ -121,8 +192,16 @@ test('background fills only active slots, consumes offline and stops without nor
         delete globalThis.createImageBitmap;
         delete globalThis.OffscreenCanvas;
         delete navigator.onLine;
+        delete navigator.hardwareConcurrency;
     });
-    t.mock.method(globalThis, 'fetch', async () => new Response(photo(++requests).blob));
+    let active = 0, peak = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+        const id = ++requests;
+        peak = Math.max(peak, ++active);
+        await new Promise(resolve => setTimeout(resolve, id === 1 ? 20 : 1));
+        active--;
+        return new Response(photo(id).blob);
+    });
     const delays = [];
     startWallpaperRefill(async (_, delay) => { delays.push(delay); });
     await chrome.runtime.onStartup.emit();
@@ -137,4 +216,5 @@ test('background fills only active slots, consumes offline and stops without nor
     await chrome.windows.onRemoved.emit();
     assert.equal(alarms.size, 0);
     assert.equal(requests, 20);
+    assert.equal(peak, 3);
 });

@@ -1,11 +1,13 @@
-import { photoFaces, sceneMap, scatteredDetections } from './scene.js';
+import { photoFaces, sceneMap, scatteredDetections, lightFocus } from './scene.js';
 
-let cascade, photoModel;
-export async function analyzePortraits(blob) {
+let cascade, photoModel, cascadeBytes;
+export async function analyzePortraits(blob, segment) {
     if (!cascade) {
         const response = await fetch(new URL('./models/lbpcascade_animeface.xml', import.meta.url));
         if (!response.ok) throw Error('Missing face model');
-        cascade = parseCascade(await response.text());
+        const bytes = await response.arrayBuffer();
+        cascadeBytes = bytes.byteLength;
+        cascade = parseCascade(new TextDecoder().decode(bytes));
     }
     const image = await createImageBitmap(blob);
     try {
@@ -13,7 +15,19 @@ export async function analyzePortraits(blob) {
             const response = await fetch(new URL('./models/facefinder.bin', import.meta.url));
             if (response.ok) photoModel = await response.arrayBuffer();
         }
-        return analyzeFrame(cascade, photoModel, image);
+        const frame = analyzeFrame(cascade, photoModel, image);
+        frame.analysis.animeBytes = cascadeBytes;
+        frame.analysis.picoBytes = photoModel?.byteLength ?? 0;
+        if (segment) {
+            const start = performance.now();
+            try { frame.mask = await segment(image, frame.analysis); }
+            catch (error) {
+                frame.segmentError = error.name;
+                console.warn('U2-NetP', error.name);
+            }
+            frame.segmentMs = Math.round(performance.now() - start);
+        }
+        return frame;
     }
     finally { image.close(); }
 }
@@ -24,16 +38,23 @@ export function analyzeFrame(model, photoModel, image, makeCanvas = (w, h) => ne
     const ctx = makeCanvas(w, h).getContext('2d');
     ctx.drawImage(image, 0, 0, w, h);
     const pixels = ctx.getImageData(0, 0, w, h).data;
+    const start = performance.now();
     const scene = sceneMap(pixels, w, h);
+    const lightY = lightFocus(pixels, w, h);
+    const photoStart = performance.now();
     const real = photoModel ? photoFaces(photoModel, pixels, w, h) : [];
     for (const face of real) face.body = bodyContrast(pixels, w, h, face);
-    if (real.some(face => face.score >= 16 && face.votes >= 4)) {
-        return { scene, faces: real.filter(face => face.score >= 9) };
-    }
-    const faces = scanPortraits(model, image, makeCanvas);
-    if (scatteredDetections(faces)) return { scene, faces: real };
-    if (real.length && !faces.some(face => face.votes >= 3)) return { scene, faces: real };
-    return { scene, faces };
+    const animeStart = performance.now();
+    const anime = scanPortraits(model, image, makeCanvas);
+    const scattered = scatteredDetections(anime);
+    const faces = anime.map(face => ({ ...face, model: 'anime', scattered })).concat(real);
+    const analysis = { sceneMs: Math.round(photoStart - start), picoMs: photoModel ? Math.round(animeStart - photoStart) : null,
+        animeMs: Math.round(performance.now() - animeStart), resolution: [w, h] };
+    return { scene, faces, lightY, analysis };
+}
+
+export function confirmedPortrait(face) {
+    return face.confirmed && face.votes >= 2 && face.h >= .18;
 }
 
 export function parseCascade(xml) {
@@ -191,16 +212,33 @@ function eyeCenter(pixels, width, height, face) {
     return (centers[0] + centers[1]) / (2 * width);
 }
 
+function interior(face) {
+    return face.x > .16 && face.x < .84 && face.y > .1 && face.y < .9;
+}
+
 export function scanPortraits(model, image, makeCanvas = (w, h) => new OffscreenCanvas(w, h)) {
     const faces = [];
     const longest = Math.max(image.width, image.height);
-    for (const [degrees, resolution, mirror] of [[0, 520], [90, 420], [-90, 420], [0, 960], [0, 960, true], [-30, 420], [30, 420]]) {
+    const scans = [[0, 520], [90, 420], [-90, 420], [0, 960], [0, 960, true], [-30, 420], [30, 420]];
+    const short = Math.min(image.width, image.height);
+    if (short >= 180 && longest / short <= 3) {
+        for (const [angle, height] of [[10, 114], [12, 114], [8, 140], [6, 178]]) {
+            const resolution = Math.round(height * longest / short);
+            for (const direction of [-1, 1]) {
+                scans.push([angle * direction, resolution, false, true]);
+                if (height === 178) scans.push([angle * direction, resolution, true, true]);
+            }
+        }
+    }
+    for (const [degrees, resolution, mirror, closeUp] of scans) {
+        if (closeUp && faces.some(face => interior(face) && face.votes >= 3)) break;
         if (resolution === 960 && longest <= 520) continue;
         const ratio = Math.min(1, resolution / longest);
         const w = Math.max(1, Math.round(image.width * ratio)), h = Math.max(1, Math.round(image.height * ratio));
         const sideways = Math.abs(degrees) === 90;
         const cw = sideways ? h : w, ch = sideways ? w : h;
         const ctx = makeCanvas(cw, ch).getContext('2d');
+        if (closeUp) ctx.imageSmoothingQuality = 'high';
         const angle = degrees * Math.PI / 180;
         ctx.translate(cw / 2, ch / 2);
         if (mirror) ctx.scale(-1, 1);
@@ -208,8 +246,9 @@ export function scanPortraits(model, image, makeCanvas = (w, h) => new Offscreen
         ctx.drawImage(image, -w / 2, -h / 2, w, h);
         const pixels = ctx.getImageData(0, 0, cw, ch).data;
         const candidates = detectFaces(model, pixels, cw, ch);
-        if (!degrees && !candidates.length) return [];
+        if (!degrees && !candidates.length) continue;
         for (const face of candidates) {
+            if (closeUp && (!face.votes || face.h * ch < Math.min(w, h) * .18)) continue;
             face.body = bodyContrast(pixels, cw, ch, face);
             if (mirror) face.x = 1 - face.x;
             const center = sideways ? eyeCenter(pixels, cw, ch, face) : face.x;
@@ -224,14 +263,22 @@ export function scanPortraits(model, image, makeCanvas = (w, h) => new Offscreen
             const old = faces.find(f => Math.hypot((x - f.x) * w, (y - f.y) * h) < Math.max(face.w, f.w) * w * .42);
             if (!old) faces.push({ ...face, x, y });
             else {
-                if (mirror && old.angle === 0) old.confirmed = true;
+                if (mirror && old.angle === 0 && !closeUp) old.confirmed = true;
+                if (closeUp && old.votes && old.angle !== degrees &&
+                    Math.abs(old.angle - degrees) <= 20 && Math.min(face.h, old.h) > Math.max(face.h, old.h) * .7) {
+                    old.confirmed = true;
+                }
                 const votes = old.votes + face.votes;
                 if (face.rank > old.rank || (face.rank === old.rank && face.votes > old.votes)) Object.assign(old, face, { x, y });
                 old.votes = votes;
             }
         }
-        if (degrees === -90 && faces.some(f => f.votes >= (f.angle ? 9 : 5) && f.y > .12 && f.y < .88)) break;
-        if (mirror && faces.some(f => f.votes >= 5)) break;
+        if (degrees === -90 && faces.some(f => interior(f) && f.votes >= (f.angle ? 9 : 5))) {
+            const likelySolo = faces.some(f => f.votes >= 5 && interior(f) &&
+                (f.angle || f.h >= .3 || Math.abs(f.x - .5) < .1));
+            if (likelySolo || faces.filter(f => f.votes >= 3).length >= 2) break;
+        }
+        if (mirror && faces.some(f => interior(f) && f.votes >= 5)) break;
     }
     for (const face of faces) {
         face.paired = face.votes >= 2 && faces.some(other => other !== face && other.votes >= 2 &&
@@ -246,7 +293,9 @@ export function scanPortraits(model, image, makeCanvas = (w, h) => new Offscreen
 export function selectConfirmedFaces(faces) {
     const supported = face => face.body >= .12 || (face.x > .16 && face.x < .84 && face.y > .15 && face.y < .85);
     const verified = faces.filter(face => face.confirmed && face.votes >= 3 && supported(face));
+    const edgeOnly = verified.length && !verified.some(interior);
     if (verified.length) return selectFaces(faces.filter(face => verified.includes(face) || (face.votes >= 9 && supported(face)) ||
+        (edgeOnly && interior(face) && face.votes >= 3 && Math.abs(face.angle ?? 0) <= 30) ||
         (face.paired && verified.some(other => Math.abs(other.angle - face.angle) <= 30 &&
             Math.abs(other.y - face.y) < Math.min(other.h, face.h)))));
     return selectFaces(faces);

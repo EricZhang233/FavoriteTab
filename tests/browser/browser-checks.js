@@ -6,10 +6,10 @@ const el = selector => frame.contentDocument.querySelector(selector);
 window.addEventListener('message', event => {
     if (event.origin === location.origin && event.data) errors.push(String(event.data));
 });
-async function verify(label, condition) {
-    for (let i = 0; i < 80; i++) {
+async function verify(label, condition, attempts = 80) {
+    for (let i = 0; i < attempts; i++) {
         if (errors.length) throw Error(errors.join(' '));
-        if (condition()) { checks.push(label); return; }
+        if (await condition()) { checks.push(label); return; }
         await wait(50);
     }
     throw Error(label);
@@ -87,13 +87,13 @@ try {
             const header = el('#page-personalization .pick').closest('section');
             await saveWallpaper('header', null);
             await verify('Header appearance grouped with wallpaper', () =>
-                !header.contains(el('#header-height')) && ['#header-dim', '#header-ink', '#header-outline'].every(id =>
+                !header.contains(el('#header-height')) && ['#header-dim', '#header-ink', '#header-halo'].every(id =>
                     header.querySelector('.header-options').contains(el(id))));
             header.querySelector('.online').click();
             await verify('Default wallpaper API and refresh settings', () =>
-                header.querySelector('input[type=url]').value === 'https://t.alcy.cc/pc' &&
+                header.querySelector('.remote textarea').value === 'https://t.alcy.cc/pc' &&
                 header.querySelector('.remote select').value === 'open');
-            const address = header.querySelector('input[type=url]');
+            const address = header.querySelector('.remote textarea');
             address.value = '';
             address.dispatchEvent(new Event('input'));
             if (!(await readWallpaperApiDismissed('header'))) throw Error('Clearing the default API was not remembered');
@@ -102,6 +102,18 @@ try {
             header.querySelector('.restore-api').click();
             await verify('Restore default wallpaper API', () => address.value === 'https://t.alcy.cc/pc' &&
                 header.querySelector('.remote select').value === 'open' && header.querySelector('.interval').hidden);
+            const savedAddress = address.value;
+            address.value += 'x'.repeat(500);
+            address.scrollIntoView({ block: 'center' });
+            await wait(60);
+            address.scrollLeft = 80;
+            await verify('Horizontal API scrollbar overlays the input', () => {
+                const thumb = el('.scroll-thumb.visible');
+                return address.scrollLeft > 0 && thumb?.offsetHeight === 10 &&
+                    Math.abs(thumb.getBoundingClientRect().bottom - address.getBoundingClientRect().bottom) < 3;
+            });
+            address.value = savedAddress;
+            el('main').scrollTop = 0;
             if (await readWallpaperApiDismissed('header')) throw Error('Default API dismissal was not reset');
             const picker = header.querySelector('input[type=file]');
             const dt = new DataTransfer();
@@ -111,18 +123,36 @@ try {
             await verify('Wallpaper preview', () => header.querySelector('img').naturalWidth > 0);
             await verify('Header controls in two columns', () => {
                 const box = selector => header.querySelector(selector).closest('label').getBoundingClientRect();
-                return box('.hydrogen').bottom <= box('.zoom').top &&
+                return box('.hydrogen').bottom <= box('#auto-frame').top &&
+                    box('#auto-frame').bottom <= box('.zoom').top &&
                     box('.zoom').right < box('#header-ink').left &&
                     box('.zoom').top === box('#header-ink').top &&
-                    box('#header-dim').top === box('#header-outline').top &&
+                    box('#header-dim').top === box('#header-halo').top &&
                     box('.hydrogen').width > box('.zoom').width * 2;
             });
             header.querySelector('.hydrogen').click();
             const zoom = header.querySelector('.zoom');
             zoom.value = '150';
             zoom.dispatchEvent(new Event('input'));
-            header.querySelector('.apply').click();
-            await verify('Wallpaper stored', () => !header.querySelector('.remove').hidden);
+            zoom.dispatchEvent(new Event('change'));
+            await verify('Wallpaper adjustments saved silently', async () => !header.querySelector('.remove').hidden &&
+                !header.querySelector('.apply, .cancel') && (await readWallpaper('header'))?.zoom === 1.5 &&
+                header.querySelector('[role=status]').textContent === '');
+            if ((await readWallpaper('header'))?.zoom !== 1.5) throw Error('Zoom not saved');
+            if (header.querySelector('.reset-frame, .fetch') || !header.querySelector('h2 + .actions .remove')) throw Error('Wallpaper toolbar');
+            const automatic = header.querySelector('#auto-frame');
+            automatic.click();
+            await verify('Automatic framing locks full image preview', () => !automatic.disabled && zoom.disabled &&
+                header.querySelector('.picture').tabIndex === -1 && header.querySelector('.hint').offsetHeight > 0 &&
+                frame.contentWindow.getComputedStyle(header.querySelector('.hint')).visibility === 'hidden' &&
+                frame.contentWindow.getComputedStyle(header.querySelector('.picture img')).objectFit === 'contain' &&
+                header.querySelector('.picture img').style.transform === 'none', 400);
+            await verify('U2-NetP worker persists a 64x64 foreground mask', async () =>
+                (await readWallpaper('header'))?.mask?.byteLength === 4096, 400);
+            automatic.click();
+            await verify('Manual framing restores saved zoom', () => !automatic.disabled && !zoom.disabled &&
+                zoom.value === '150' && header.querySelector('.picture').tabIndex === 0 &&
+                frame.contentWindow.getComputedStyle(header.querySelector('.hint')).visibility === 'visible');
             await verify('Local wallpapers do not show the default API', () => address.value === '');
             if (!(await readWallpaper('header'))?.hydrogen || await readWallpaper('page')) throw Error('Independent wallpapers');
             el('label[for="minimalMode"]').click();
@@ -138,10 +168,15 @@ try {
             await verify('Height saves in immersive mode', () => !height.disabled);
             if ((await readSettings()).headerHeight !== 240) throw Error('Immersive card height was not saved');
             const local = minimal.querySelector('input[type=file]');
-            local.files = dt.files;
+            const second = new DataTransfer();
+            second.items.add(new File([await (await fetch('/assets/icon.png')).blob()], 'minimal.png', { type: 'image/png' }));
+            local.files = second.files;
             local.dispatchEvent(new Event('change'));
-            await verify('Minimal wallpaper controls', () => el('#minimal-ink').offsetWidth && !minimal.querySelector('.apply').disabled);
-            minimal.querySelector('.apply').click();
+            await verify('Minimal wallpaper controls', () => {
+                const status = minimal.querySelector('[role=status]').textContent;
+                if (status.includes('失败') || status.includes('无法')) throw Error(status);
+                return el('#minimal-ink').offsetWidth && !minimal.querySelector('.apply, .cancel');
+            });
             await verify('Minimal image saved', () => !minimal.querySelector('.remove').hidden);
             el('label[for="efficiencyMode"]').click();
             await verify('Normal mode restored', () => minimal.hidden && !header.hidden && height.offsetWidth && height.value === '240');
@@ -158,19 +193,74 @@ try {
                 Math.abs(el(id).getBoundingClientRect().top - template.getBoundingClientRect().top) < 8);
             await verify('Template collapsed by default', () => el('#sample').hidden && actionsVisible());
             const win = frame.contentWindow;
+            const selectArchive = async (selector, name, content) => {
+                const input = el(selector + ' input[type=file]');
+                const files = new win.DataTransfer();
+                files.items.add(new win.File([content], name));
+                input.files = files.files;
+                await input.onchange();
+            };
+            const { bookmarkHtml, parseBookmarks } = await import('/bookmarks/transfer.js');
+            const source = [{ children: [{ title: 'Bar', children: [{ title: 'A & B', children: [
+                { title: '<link>', url: 'https://example.org/?one=1&two=2' }
+            ] }] }] }];
+            const html = bookmarkHtml(source);
+            const parsed = parseBookmarks(html);
+            await verify('Netscape HTML preserves folders and escaped text', () =>
+                parsed.items[0].children[0].title === 'A & B' &&
+                parsed.items[0].children[0].children[0].title === '<link>');
+            await selectArchive('#bookmark-transfer', 'bookmarks.html', html);
+            await verify('Bookmark conflicts require a choice', () =>
+                !el('#bookmark-transfer .browser-preview').hidden && el('#bookmark-transfer .browser-preview button').disabled);
+            el('#bookmark-transfer [value=merge]').click();
+            await verify('Bookmark merge preview', () => !el('#bookmark-transfer .browser-preview button').disabled);
+            el('#bookmark-transfer .browser-preview button:last-child').click();
+            await verify('Bookmark cancel leaves preview', () => el('#bookmark-transfer .browser-preview').hidden);
+            await selectArchive('#history-transfer', 'history.json', JSON.stringify({
+                format: 'FavoriteTab.history.v1', visits: [{ url: 'https://example.invalid/', lastVisitTime: 42 }]
+            }));
+            await verify('History import preview is additive', () =>
+                !el('#history-transfer .browser-preview').hidden && !el('#history-transfer .browser-preview button').disabled &&
+                !el('#history-transfer [value=replace]'));
+            el('#history-transfer .browser-preview button:last-child').click();
             let copied, downloaded;
             Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: {
                 writeText: async text => { copied = text; }
             } });
             const original = win.HTMLAnchorElement.prototype.click;
-            win.HTMLAnchorElement.prototype.click = function () { downloaded = this.download; };
+            let archiveBlob;
+            const createUrl = win.URL.createObjectURL;
+            win.URL.createObjectURL = blob => {
+                if (blob.type.startsWith('application/zip')) archiveBlob = blob;
+                return createUrl.call(win.URL, blob);
+            };
+            win.HTMLAnchorElement.prototype.click = function () {
+                downloaded = this.download;
+            };
             try {
+                await el('#archive-transfer .setting-row button:last-child').onclick();
+                if (!archiveBlob || !downloaded.endsWith('.zip')) throw Error('Archive export failed: ' + el('#archive-transfer [role=status]').textContent);
+                await selectArchive('#archive-transfer', downloaded, archiveBlob);
+                await verify('Full ZIP preview includes independent bookmark locations, history and wallpapers', () =>
+                    !el('#archive-transfer .browser-preview').hidden &&
+                    el('#archive-transfer .archive-roots input')?.checked && el('#archive-transfer [value=history]').checked &&
+                    el('#archive-transfer [value=images]').checked && el('#archive-transfer .browser-preview button').disabled);
+                el('#archive-transfer [value=merge]').click();
+                await verify('Archive merge is selectable', () => !el('#archive-transfer .browser-preview button').disabled);
+                for (const box of frame.contentDocument.querySelectorAll('#archive-transfer input[type=checkbox]:checked')) {
+                    if (box.value !== 'history') box.click();
+                }
+                await verify('History alone has no replacement option', () => el('#archive-transfer fieldset:last-of-type').hidden);
+                await el('#archive-transfer .browser-preview button').onclick();
+                await verify('Additive history-only archive import', () => el('#archive-transfer .browser-preview').hidden &&
+                    el('#archive-transfer [role=status]').textContent.includes('450'));
                 el('#copy').click();
                 el('#download').click();
                 await verify('Copy and download while collapsed', () => copied === el('#sample').textContent &&
                     downloaded === 'FavoriteTab-template.yaml' && el('#sample').hidden);
             } finally {
                 delete win.navigator.clipboard;
+                win.URL.createObjectURL = createUrl;
                 win.HTMLAnchorElement.prototype.click = original;
             }
             template.click();
@@ -205,6 +295,22 @@ try {
             await verify('Store version check', () => el('#update-state').textContent.includes('v1.9.9'));
         }
         if (page === 'about') await verify('Edge Add-ons link', () => el('#about-store-link').href.endsWith('/dnakamdnleebbfhkollabgcgkkfgbklb'));
+        if (page === 'about') await verify('Inline author and centered copyright', () => {
+            const footer = el('#page-about footer');
+            return ui.getComputedStyle(footer).textAlign === 'center' &&
+                [footer, el('.about-brand small')].every(parent => {
+                    const range = frame.contentDocument.createRange();
+                    range.selectNodeContents(parent.firstChild);
+                    const link = parent.querySelector('a');
+                    return link.href === 'https://github.com/EricZhang233' &&
+                        Math.abs(range.getBoundingClientRect().top - link.getBoundingClientRect().top) < 2;
+                });
+        });
+        if (page === 'about') await verify('Repository and third-party credits', () =>
+            el('.about-support a').href === 'https://github.com/EricZhang233/FavoriteTab' &&
+            frame.contentDocument.querySelectorAll('.about-components a').length === 6 &&
+            [...frame.contentDocument.querySelectorAll('.about-components a')].every(link =>
+                link.target === el('.about-support a').target && link.hostname === 'github.com'));
         if (page === 'developer') {
             const panel = () => [...el('#dev-raw').children].find(d => d.firstChild.textContent === 'IndexedDB.settings');
             await verify('Database inspector', () => panel());
@@ -215,6 +321,37 @@ try {
         if (page === 'developer') await verify('Wallpaper cache diagnostics', () =>
             el('#dev-wallpaper-stats').textContent.includes('头图') && el('#dev-wallpaper-capacity').max === 60 &&
             el('#dev-clear-wallpapers')?.textContent.trim());
+        if (page === 'developer') {
+            const models = el('#dev-models');
+            models.parentElement.open = true;
+            await verify('Framing model diagnostics include inference and runtime', () =>
+                models.textContent.includes('u2netp.onnx') && models.textContent.includes('WASM') &&
+                models.textContent.includes('ms · n=1'));
+            el('#dev-wallpaper-details').open = true;
+            await verify('Cached analysis available', () => el('#dev-wallpaper-list details'));
+            el('#dev-wallpaper-list details').open = true;
+            await verify('Foreground and scene previews read cached maps', () =>
+                el('#dev-wallpaper-list .framing-maps')?.querySelectorAll('canvas').length === 2 &&
+                el('#dev-wallpaper-list').textContent.includes('analysis.inferenceMs'));
+            const main = el('main');
+            const width = main.clientWidth;
+            main.scrollTop = 150;
+            await verify('Floating settings scrollbar reserves no gutter', () => {
+                const thumb = el('.scroll-thumb.visible');
+                return thumb && ui.getComputedStyle(thumb).position === 'fixed' && thumb.offsetWidth === 10 &&
+                    main.clientWidth === width && width === main.offsetWidth && ui.getComputedStyle(main).scrollbarGutter === 'auto';
+            });
+            const list = el('#dev-wallpaper-list');
+            list.scrollIntoView({ block: 'center' });
+            await wait(60);
+            list.scrollTop = 60;
+            await verify('Nested diagnostic scrollbar floats inside the list', () => {
+                const thumb = el('.scroll-thumb.visible');
+                return list.scrollTop > 0 && thumb && list.offsetWidth === list.clientWidth &&
+                    Math.abs(thumb.getBoundingClientRect().right - list.getBoundingClientRect().right) < 1;
+            });
+            main.scrollTop = 0;
+        }
         frame.width = '380';
         await wait(90);
         await verify('Mobile width ' + page, () => el('main').scrollWidth <= el('main').clientWidth + 1);
@@ -275,14 +412,17 @@ try {
     await queue.append(defaultQuotes[0], { text: 'A\nB\nC\nD' });
     frame.src = '/newtab.html';
     await verify('First use shows welcome with saved preferences', () => el('#welcome:not([hidden])') && el('#historyEnabled').checked && el('#efficiencyMode').checked);
-    await verify('Welcome explains browser search', () => el('#search-note strong')?.textContent === '搜索，就交给浏览器吧' &&
-        el('#search-note small')?.dataset.en.includes("address bar") && el('#search-note svg'));
+    await verify('Welcome points to browser search without a mock field', () =>
+        el('#search-note small')?.textContent.includes('地址栏') && !el('#search-note :is(input, button, kbd)') &&
+        el('#search-note .browser-guide rect[stroke="currentColor"]'));
     const welcomeLanguage = el('#welcome-language');
-    await verify('Welcome language picker', () => welcomeLanguage?.value === 'auto' && el('.language-picker svg'));
+    await verify('Welcome language picker', () => welcomeLanguage?.value === 'auto' &&
+        el('#welcome section > .row:first-child #welcome-language') === welcomeLanguage);
     welcomeLanguage.value = 'en';
     welcomeLanguage.dispatchEvent(new Event('change'));
     await verify('Welcome language switches to English', () => !welcomeLanguage.disabled && el('html').lang === 'en' &&
-        el('#welcome h1').textContent === 'Make your new tab your own');
+        el('#welcome h1').textContent === 'Make your new tab your own' &&
+        el('#search-note small').textContent.includes('address bar') && !el('#welcome-skip').disabled);
     if ((await readSettings()).userLang !== 'en') throw Error('Welcome language was not saved');
     welcomeLanguage.value = 'auto';
     welcomeLanguage.dispatchEvent(new Event('change'));
@@ -355,7 +495,7 @@ try {
         return !el('body').classList.contains('minimal') && card.classList.contains('tall') &&
             parseFloat(view.getComputedStyle(card).minHeight) === 240;
     });
-    await writeSettings({ minimalMode: true, headerHeight: 240 });
+    await writeSettings({ minimalMode: true, headerHeight: 240, minimalOutline: true });
     await view.chrome.storage.session.set({ settingsChanged: { keys: ['minimalMode', 'headerHeight'] } });
     await verify('Clear full-screen wallpaper and bottom quote', () => {
         const layer = el('body.minimal #hitokoto-container > .wallpaper-layer');
@@ -380,6 +520,9 @@ try {
             parseFloat(view.getComputedStyle(card).minHeight) === 240;
     });
     const coverImage = el('#hitokoto-container .wallpaper-layer img');
+    await verify('Full-screen text stays clear of halos', () =>
+        view.getComputedStyle(el('#hitokoto-text')).textShadow === 'none' &&
+        view.getComputedStyle(el('.quote-footer')).textShadow === 'none');
     view.scrollTo(0, 20);
     await new Promise(resolve => setTimeout(resolve, 300));
     await verify('Small scroll stays in place', () => Math.abs(view.scrollY - 20) < 1 && el('#scroll-rail').hidden);
@@ -397,6 +540,7 @@ try {
         return Math.abs(card.getBoundingClientRect().top - 20) < 2 &&
             (el('#scroll-rail').hidden || Math.abs(el('#scroll-rail > div').getBoundingClientRect().top - el('#scroll-rail').getBoundingClientRect().top) < 1) &&
             card.querySelector('img') === coverImage &&
+            view.getComputedStyle(el('#hitokoto-text')).textShadow !== 'none' &&
             view.getComputedStyle(card, '::before').opacity === '0' &&
             view.getComputedStyle(el('.hydrogen-background img')).filter.includes('blur') &&
             el('#settings-button').getBoundingClientRect().left > view.innerWidth / 2 &&

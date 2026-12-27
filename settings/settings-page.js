@@ -1,4 +1,7 @@
+import './scrollbars.js';
 import { setupAbout } from './about.js';
+import { setupBrowserTransfer } from './browser-transfer.js';
+import { setupArchive } from './archive-page.js';
 import { setupPersonalization } from '../personalization/editor.js';
 import { bookmarkMessages, quoteMessages } from '../shared/messages.js';
 import { setupBookmarkTools } from '../bookmarks/bookmark-tools.js';
@@ -137,8 +140,8 @@ get('confirmImport').onclick = async event => {
 };
 
 
-function download(content, name) {
-    const file = new Blob([content], { type: 'application/yaml;charset=utf-8' });
+function download(content, name, mime = 'application/yaml') {
+    const file = new Blob([content], { type: mime + ';charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(file);
     link.download = name;
@@ -234,7 +237,7 @@ observeSettings(settings => {
     for (const [id, label] of Object.entries(quoteMessages[settings.userLang])) get(id).textContent = label;
     for (const id of ['copy', 'download']) get(id).title = get(id).textContent.trim();
     renderAbout();
-    for (const link of document.querySelectorAll('.about-support a')) link.target = settings.openInNewTab ? '_blank' : '_self';
+    for (const link of document.querySelectorAll('#page-about a')) link.target = settings.openInNewTab ? '_blank' : '_self';
     renderPreferences(settings);
     get('duplicate-description').textContent = bookmarkMessages[settings.userLang].compare;
     document.title = get('settings-caption').textContent;
@@ -266,6 +269,8 @@ observeSettings(settings => {
 
 setupBookmarkTools(() => currentSettings);
 const backupStatus = get('backup-status');
+setupBrowserTransfer(get, tr, download);
+setupArchive(get, tr, download, () => currentSettings);
 get('backup').onclick = () => {
     try {
         download(backupSettings(currentSettings), 'FavoriteTab-settings.yaml');

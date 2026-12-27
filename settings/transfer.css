@@ -1,3 +1,10 @@
+.browser-preview { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; overflow-wrap: anywhere; }
+.browser-preview > .actions { margin-top: 12px; justify-content: end; }
+.browser-preview label { display: inline-flex; align-items: center; gap: 6px; }
+.browser-preview fieldset { border: 0; margin: 14px 0; padding: 0; min-width: 0; }
+.browser-preview legend { padding: 0; margin-bottom: 7px; font-weight: 600; }
+.browser-preview input { margin: 0; accent-color: var(--accent); }
+.browser-preview button:disabled { opacity: .45; cursor: default; }
 #quote-template { display: flex; align-items: center; gap: 8px; container-type: inline-size; }
 #quote-template h2 { flex: 1; }
 #quote-template button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
@@ -9,3 +16,5 @@
     #quote-template > button { padding: 8px; }
     #quote-template > button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+.archive-roots:not(:empty) { margin-block: 10px; }
+.archive-details { white-space: pre-line; }

@@ -48,10 +48,11 @@ test('extension entry points resolve all local runtime dependencies with exact f
             }
         }
     }
-    for (const file of [manifest.options_ui.page, manifest.chrome_url_overrides.newtab,
+    for (const file of [manifest.options_ui.page, manifest.chrome_url_overrides.newtab, 'personalization/analysis.html',
         manifest.background.service_worker, ...Object.values(manifest.icons)]) visit(file);
     for (const path of ['personalization/models/facefinder.bin', 'personalization/models/lbpcascade_animeface.xml',
-        'history/history.js', 'personalization/face-worker.js', 'vendor/js-yaml.mjs']) assert.ok(seen.has(path), path);
+        'personalization/models/u2netp.onnx', 'vendor/ort.wasm.min.mjs', 'vendor/ort-wasm-simd-threaded.mjs',
+        'vendor/ort-wasm-simd-threaded.wasm', 'history/history.js', 'personalization/face-worker.js', 'vendor/js-yaml.mjs']) assert.ok(seen.has(path), path);
 });
 
 test('settings navigation resolves every fragment to a unique page', () => {

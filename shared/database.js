@@ -65,19 +65,23 @@ export function readSettings() {
         (await result(store.get('preferences'))) ?? {});
 }
 
+export function storePreferences(settings, queue, previous, patch) {
+    const state = { ...previous, ...patch };
+    if (Object.hasOwn(patch, 'quoteItems')) {
+        state.quoteRevision = crypto.randomUUID();
+        queue.clear();
+        settings.put(state.quoteRevision, 'revision');
+    }
+    settings.put(state, 'preferences');
+}
+
 export async function writeSettings(patch, expectedRevision) {
     const reset = Object.hasOwn(patch, 'quoteItems');
     const stores = reset ? ['settings', 'queue'] : ['settings'];
     await transaction(stores, 'readwrite', async (settings, queue) => {
         const previous = await result(settings.get('preferences')) ?? {};
         if (expectedRevision !== undefined && (previous.quoteRevision ?? '') !== expectedRevision) throw Error('stale');
-        const state = { ...previous, ...patch };
-        if (reset) {
-            state.quoteRevision = crypto.randomUUID();
-            queue.clear();
-            settings.put(state.quoteRevision, 'revision');
-        }
-        settings.put(state, 'preferences');
+        storePreferences(settings, queue, previous, patch);
     });
     await pulse('settingsChanged', { keys: Object.keys(patch), token: crypto.randomUUID() });
 }

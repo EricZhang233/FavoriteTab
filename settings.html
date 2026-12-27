@@ -6,6 +6,7 @@
     <title>FavoriteTab 设置</title>
     <link rel="icon" type="image/png" href="assets/icon-32.png">
     <link rel="stylesheet" href="settings/settings-page.css">
+    <link rel="stylesheet" href="shared/home-mode.css">
     <link rel="stylesheet" href="personalization/editor.css">
     <link rel="stylesheet" href="quotes/editor.css">
     <link rel="stylesheet" href="developer/diagnostics.css">
@@ -47,13 +48,24 @@
         <div class="home-mode-row">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M8 16h8"/></svg>
             <span id="home-mode-title" data-en="Home mode">主页模式</span>
-            <fieldset class="home-mode" aria-labelledby="home-mode-title" aria-describedby="home-mode-description">
-                <input type="radio" name="minimalMode" id="minimalMode" value="true">
-                <label for="minimalMode" data-en="Immersive">沉浸模式</label>
-                <input type="radio" name="minimalMode" id="efficiencyMode" value="false">
-                <label for="efficiencyMode" data-en="Efficient">效率模式</label>
+            <fieldset class="home-mode" aria-labelledby="home-mode-title">
+                <label class="mode" for="minimalMode">
+                    <input type="radio" name="minimalMode" id="minimalMode" value="true">
+                    <span class="preview cover" aria-hidden="true">
+                        <span class="cover-photo"></span>
+                        <span class="cover-quote"></span>
+                        <span class="cover-grid"></span>
+                    </span>
+                    <strong data-en="Immersive">沉浸模式</strong>
+                    <small data-en="Start with your wallpaper and a quote. Scroll down for bookmarks and history.">先看壁纸和一言，下滑查看收藏夹和历史记录。</small>
+                </label>
+                <label class="mode" for="efficiencyMode">
+                    <input type="radio" name="minimalMode" id="efficiencyMode" value="false">
+                    <span class="preview tiles" aria-hidden="true"></span>
+                    <strong data-en="Efficient">效率模式</strong>
+                    <small data-en="See bookmarks and history as soon as you open a new tab.">打开新标签页，直接查看收藏夹和历史记录。</small>
+                </label>
             </fieldset>
-            <p id="home-mode-description" data-en="Immersive opens with a full-screen wallpaper and quote. Scroll down to see bookmarks and history. Efficient shows them right away.">沉浸模式先展示全屏壁纸和一言，下滑查看收藏夹和历史记录。效率模式直接显示收藏夹和历史记录。</p>
         </div>
         <label>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -103,7 +115,7 @@
                     <option value="black" data-en="Black">黑色</option>
                 </select>
             </label>
-            <label class="row header-style"><span data-en="Header outline">头图文字描边</span><input type="checkbox" role="switch" id="header-outline" checked></label>
+            <label class="row header-style"><span data-en="Header text halo">头图文字柔光</span><input type="checkbox" role="switch" id="header-halo" checked></label>
             <label class="row header-style auto-frame">
                 <span><span data-en="Automatic framing">自动取景</span>
                     <small data-en="Use people and scene detail to adjust the vertical crop locally.">在本机分析人物和场景细节，只上下调整取景。</small>
@@ -117,15 +129,15 @@
                     <button class="pick" data-en="Choose photo">选择照片</button>
                     <input type="file" accept="image/*" hidden>
                     <button class="online" aria-expanded="false" data-en="From API">从 API 获取</button>
+                    <button class="remove" hidden data-en="Remove wallpaper">移除壁纸</button>
                 </div></div>
                 <p class="paused" hidden data-en="Hydrogen wallpaper is on. This background is saved separately and its automatic refresh is paused.">氢壁纸模式已开启。首页壁纸可单独保存，自动刷新已暂停。</p>
                 <div class="remote" hidden>
                     <div class="actions">
-                        <input type="url" placeholder="https://" aria-label="API" autocomplete="off" spellcheck="false">
+                        <textarea rows="3" wrap="off" placeholder="https://" aria-label="API" autocomplete="off" spellcheck="false"></textarea>
                         <button class="restore-api" data-en="Restore default API">恢复默认 API</button>
-                        <button class="fetch" data-en="Preview">获取预览</button>
                     </div>
-                    <p data-en="HTTPS image or JSON with an image URL. Up to 20 MB.">支持 HTTPS 图片直链或返回图片地址的 JSON，单张不超过 20 MB。</p>
+                    <p data-en="Enter one HTTPS URL per line. Each unique URL has an equal chance on every fetch. Leaving the field saves the list and fetches an image. Supports direct images or JSON with an image URL, up to 20 MB.">每行一个 HTTPS 地址，每次取图从不同地址中等概率随机选择。离开输入框后自动保存并取图。支持图片直链或含图片地址的 JSON，单张不超过 20 MB。</p>
                     <div class="actions">
                         <label><span data-en="Refresh">刷新</span> <select>
                             <option value="open" data-en="On each new tab">每次打开新标签页</option>
@@ -148,10 +160,6 @@
                             <input class="hydrogen" type="checkbox" role="switch">
                         </label>
                     </div>
-                </div>
-                <div class="row wallpaper-tools" hidden>
-                    <div class="actions"><button class="reset-frame" data-en="Reset framing">重置取景</button><button class="remove" data-en="Remove">移除</button></div>
-                    <div class="actions"><button class="cancel" data-en="Cancel">取消</button><button class="apply primary" data-en="Apply">应用</button></div>
                 </div>
                 <p role="status"></p>
             </section>
@@ -216,6 +224,41 @@
         </form>
     </div>
     <div id="page-transfer" hidden>
+    <section id="archive-transfer">
+        <div class="setting-row">
+            <div>
+                <h2 data-en="All settings and data">全部配置</h2>
+                <p data-en="ZIP with preferences, quotes, wallpapers, bookmarks and history. Contains private URLs and images. Keep it safe.">将设置、一言、壁纸、收藏夹和历史记录打包为 ZIP。含私密网址和图片，请妥善保管。</p>
+            </div>
+            <div class="actions"><button class="primary" data-en="Import">导入</button><button data-en="Export">导出</button></div>
+        </div>
+        <input type="file" accept=".zip" hidden>
+        <div class="browser-preview" hidden>
+            <strong></strong>
+            <fieldset>
+                <legend data-en="Choose what to import">选择导入内容</legend>
+                <div class="actions">
+                    <label><input type="checkbox" value="settings"><span data-en="Preferences">常规设置</span></label>
+                    <label><input type="checkbox" value="quotes"><span data-en="Quotes">一言配置</span></label>
+                    <label><input type="checkbox" value="images"><span data-en="Wallpapers">壁纸</span></label>
+                    <label><input type="checkbox" value="history"><span data-en="History">历史记录</span></label>
+                </div>
+                <div class="actions archive-roots"></div>
+                <p data-en="History only adds missing HTTP(S) URLs at the current time. Existing history is kept.">历史记录仅按当前时间添加缺少的 HTTP(S) 网址，始终保留已有记录。</p>
+            </fieldset>
+            <fieldset>
+                <legend data-en="How to handle existing data">已有数据的处理方式</legend>
+                <div class="actions">
+                    <label><input type="radio" name="archive-mode" value="merge"><span data-en="Add missing">去重添加</span></label>
+                    <label><input type="radio" name="archive-mode" value="replace"><span data-en="Replace">覆盖</span></label>
+                </div>
+                <p></p>
+            </fieldset>
+            <p class="archive-details"></p>
+            <div class="actions"><button class="primary" data-en="Confirm import">确认导入</button><button data-en="Cancel">取消</button></div>
+        </div>
+        <p role="status"></p>
+    </section>
     <section>
         <div class="setting-row">
             <div>
@@ -226,6 +269,45 @@
         </div>
         <input id="backup-file" type="file" accept=".yaml,.yml" hidden>
         <p id="backup-status" role="status"></p>
+    </section>
+    <section id="bookmark-transfer">
+        <div class="setting-row">
+            <div>
+                <h2 data-en="Bookmarks">收藏夹</h2>
+                <p data-en="Standard bookmarks HTML. Keeps folder paths and order.">通用书签 HTML，保留文件夹层级和顺序。</p>
+            </div>
+            <div class="actions"><button class="primary" data-en="Import">导入</button><button data-en="Export">导出</button></div>
+        </div>
+        <input type="file" accept=".html,.htm" hidden>
+        <div class="browser-preview" hidden>
+            <strong></strong>
+            <fieldset><legend data-en="Choose destinations">选择导入位置</legend><div class="actions"></div></fieldset>
+            <fieldset>
+                <legend data-en="Existing bookmarks found. Choose how to proceed.">所选位置已有收藏，请选择处理方式</legend>
+                <div class="actions">
+                    <label><input type="radio" name="bookmark-mode" value="merge"><span data-en="Add missing">去重添加</span></label>
+                    <label><input type="radio" name="bookmark-mode" value="replace"><span data-en="Replace">覆盖</span></label>
+                </div>
+                <p></p>
+            </fieldset>
+            <div class="actions"><button class="primary" data-en="Confirm import">确认导入</button><button data-en="Cancel">取消</button></div>
+        </div>
+        <p role="status"></p>
+    </section>
+    <section id="history-transfer">
+        <div class="setting-row">
+            <div>
+                <h2 data-en="Browsing history">历史记录</h2>
+                <p data-en="JSON retains visit times, titles and URLs. Import adds missing HTTP(S) URLs at the current time. Original titles and times cannot be restored.">JSON 保留访问时间、标题和网址。导入仅按当前时间添加缺少的 HTTP(S) 网址，无法恢复原时间和标题。</p>
+            </div>
+            <div class="actions"><button class="primary" data-en="Import">导入</button><button data-en="Export">导出</button></div>
+        </div>
+        <input type="file" accept=".json" hidden>
+        <div class="browser-preview" hidden>
+            <strong></strong>
+            <div class="actions"><button class="primary" data-en="Confirm import">确认导入</button><button data-en="Cancel">取消</button></div>
+        </div>
+        <p role="status"></p>
     </section>
     <section>
         <div class="setting-row">
@@ -281,7 +363,7 @@
                 <div>
                     <div class="actions"><h2>FavoriteTab</h2><span class="about-tag" id="about-version"></span></div>
                     <p data-en="Your favorites, history and a daily dose of inspiration in each new tab.">在新标签页查看收藏、浏览历史和一言。</p>
-                    <small>by EricZhang</small>
+                    <small>by <a href="https://github.com/EricZhang233" rel="noopener noreferrer">EricSoft</a></small>
                 </div>
             </div>
             <div class="about-store">
@@ -293,19 +375,37 @@
         <section>
             <h2 data-en="Project and support">项目与支持</h2>
             <div class="about-support">
-                <a href="https://github.com/EricZhang233" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><path d="M8 5 1 12l7 7M16 5l7 7-7 7M14 3l-4 18"/></svg><div><strong>GitHub</strong><small>EricZhang233</small></div><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14m0-9H4v15h15v-6"/></svg></a>
+                <a href="https://github.com/EricZhang233/FavoriteTab" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><path d="M8 5 1 12l7 7M16 5l7 7-7 7M14 3l-4 18"/></svg><div><strong data-en="GitHub repository">GitHub 仓库</strong><small>EricZhang233/FavoriteTab</small></div><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14m0-9H4v15h15v-6"/></svg></a>
                 <a id="about-store-link" href="https://microsoftedge.microsoft.com/addons/detail/favoritetab/dnakamdnleebbfhkollabgcgkkfgbklb" rel="noopener noreferrer"><svg viewBox="0 0 24 24"><path d="M4 7h16l1 14H3L4 7Zm5 2V6a3 3 0 0 1 6 0v3"/></svg><div><strong data-en="Microsoft Edge Add-ons">Edge 扩展商店</strong><small>FavoriteTab</small></div><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14m0-9H4v15h15v-6"/></svg></a>
             </div>
         </section>
         <section>
-            <h2 data-en="Technology and credits">技术与致谢</h2>
+            <h2 data-en="Technical information">技术信息</h2>
             <dl>
+                <dt data-en="Project licenses">项目许可</dt>
+                <dd class="about-licenses">
+                    <a href="https://github.com/EricZhang233/FavoriteTab/blob/main/LICENSE" rel="noopener noreferrer">GPL v3</a>
+                    <a href="https://github.com/EricZhang233/FavoriteTab/blob/main/LICENSE.NoClaude" rel="noopener noreferrer">NoClaude 1.0</a>
+                </dd>
                 <dt data-en="Languages">开发语言</dt><dd><span>JavaScript</span><span>HTML</span><span>CSS</span></dd>
-                <dt data-en="Platform">运行平台</dt><dd><span>Manifest V3</span><span>Service Worker</span><span>IndexedDB</span></dd>
-                <dt data-en="Open source">开源组件</dt><dd><span>js-yaml</span></dd>
+                <dt data-en="Architecture">技术架构</dt>
+                <dd>
+                    <span>Microsoft Edge</span><span>Chromium</span><span>Manifest V3</span>
+                    <span>Service Worker</span><span>Web Workers</span><span>WebAssembly</span>
+                    <span>IndexedDB</span><span>chrome.storage</span>
+                </dd>
+                <dt data-en="Components">组件</dt>
+                <dd class="about-components">
+                    <a href="https://github.com/nodeca/js-yaml" rel="noopener noreferrer">js-yaml</a>
+                    <a href="https://github.com/microsoft/onnxruntime" rel="noopener noreferrer">ONNX Runtime Web</a>
+                    <a href="https://github.com/nagadomi/lbpcascade_animeface" rel="noopener noreferrer">lbpcascade_animeface</a>
+                    <a href="https://github.com/nenadmarkus/pico" rel="noopener noreferrer">Pico</a>
+                    <a href="https://github.com/xuebinqin/U-2-Net" rel="noopener noreferrer">U²-NetP</a>
+                    <a href="https://github.com/danielgatis/rembg" rel="noopener noreferrer">rembg</a>
+                </dd>
             </dl>
         </section>
-        <footer>© EricZhang</footer>
+        <footer>© <a href="https://github.com/EricZhang233" rel="noopener noreferrer">EricSoft</a></footer>
     </div>
     <div id="page-developer" hidden>
         <section>
@@ -365,6 +465,10 @@
             </div>
             <progress id="dev-wallpaper-capacity" max="60" aria-labelledby="dev-wallpaper-title"></progress>
             <dl id="dev-wallpaper-stats"></dl>
+            <details>
+                <summary data-en="Framing models and inference">取景模型与推理</summary>
+                <dl id="dev-models"></dl>
+            </details>
             <details id="dev-wallpaper-details">
                 <summary data-en="Current images and queues · oldest first">当前图片与队列 · 最早入队的在前</summary>
                 <div id="dev-wallpaper-list"></div>

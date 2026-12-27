@@ -8,6 +8,11 @@ export const presets = {
 
 export const defaultQuotes = Object.keys(presets).map(id => ({ id, type: 'builtin', enabled: true }));
 
+export function initialQuotes(language) {
+    const chinese = new Set(['hitokoto', 'jinrishici', 'xygeng']);
+    return defaultQuotes.map(item => ({ ...item, enabled: chinese.has(item.id) === (language === 'zh') }));
+}
+
 export function sourceHome(value) {
     if (typeof value !== 'string' || !URL.canParse(value)) return null;
     const url = new URL(value);

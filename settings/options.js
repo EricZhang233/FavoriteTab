@@ -1,7 +1,9 @@
+import { setupModePreview } from '../shared/home-mode.js';
 import { saveSetting, localDefaults } from '../shared/settings.js';
 import { messages } from '../shared/messages.js';
 
 const panel = document.querySelector('#preferences');
+setupModePreview(panel.querySelector('#minimalMode'));
 const status = panel.querySelector('#status');
 const controls = panel.querySelectorAll(':scope > label select, :scope > label input, .home-mode input');
 let current;

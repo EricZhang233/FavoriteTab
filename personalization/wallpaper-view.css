@@ -5,17 +5,19 @@ body > .wallpaper-layer { position: fixed; }
 #hitokoto-container.has-wallpaper {
     color: white;
 }
-#hitokoto-container.has-wallpaper[data-ink="black"] { color: black; --ink-edge: rgb(255 255 255 / 30%); }
-#hitokoto-container.has-wallpaper[data-ink="white"] { color: white; --ink-edge: rgb(0 0 0 / 35%); }
-#hitokoto-container.has-wallpaper.with-outline :is(#hitokoto-text, .quote-footer) {
-    -webkit-text-stroke: .0375em var(--ink-edge);
-    paint-order: stroke fill;
+#hitokoto-container.has-wallpaper[data-ink="black"] { color: black; --halo: rgb(255 255 255 / 92%); }
+#hitokoto-container.has-wallpaper[data-ink="white"] { color: white; --halo: rgb(0 0 0 / 88%); }
+@media (prefers-reduced-motion: no-preference) {
+    #hitokoto-container.has-wallpaper.ink-transition {
+        transition: color 220ms ease-in-out;
+    }
+    #hitokoto-container.has-wallpaper.ink-transition :is(#hitokoto-text, .quote-footer) {
+        transition: text-shadow 220ms ease-in-out;
+    }
 }
-#settings-button .gear-outline { display: none; }
-#hitokoto-container.has-wallpaper.with-outline #settings-button .gear-outline {
-    display: inline;
-    stroke: var(--ink-edge);
-    stroke-width: 3.5;
+#hitokoto-container.has-wallpaper.with-halo:is(body:not(.minimal) > *, .cover-docked) :is(#hitokoto-text, .quote-footer) {
+    text-shadow: 0 0 .09em var(--halo), 0 0 .18em var(--halo),
+        0 0 .32em var(--halo), 0 0 .55em var(--halo);
 }
 #hitokoto-container.tall {
     min-height: var(--header-height);
@@ -89,6 +91,9 @@ body.minimal #hitokoto-container:not(.gear-right) #settings-button {
     align-self: center;
     margin-block: -7px;
     opacity: .55;
+}
+body.minimal #hitokoto-container:not(.gear-right) #settings-button svg {
+    translate: 0 -1px;
 }
 body.minimal #hitokoto-container:not(.gear-right) #settings-button:is(:hover, :focus-visible) {
     opacity: 1;

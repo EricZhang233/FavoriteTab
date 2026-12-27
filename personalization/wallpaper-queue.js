@@ -25,8 +25,8 @@ export function wallpaperCount(slot) {
 }
 
 function metadata(image) {
-    const { blob, faces, scene, ...fields } = image ?? {};
-    return { ...fields, sceneBytes: scene?.byteLength ?? 0, bytes: blob?.size, mime: blob?.type, faces: faces?.length ?? 0, candidates: faces };
+    const { blob, faces, scene, mask, ...fields } = image ?? {};
+    return { ...fields, maskBytes: mask?.byteLength ?? 0, sceneBytes: scene?.byteLength ?? 0, bytes: blob?.size, mime: blob?.type, faces: faces?.length ?? 0, candidates: faces };
 }
 
 export function wallpaperSnapshot(slot) {
@@ -45,11 +45,12 @@ export async function wallpaperEntries(slot) {
     return (await wallpaperSnapshot(slot)).entries;
 }
 
-export function wallpaperPreview(slot, entry) {
+export function wallpaperPreview(slot, entry, withMaps = false) {
     return transaction(['settings'], 'readonly', async store => {
         const key = entry.id ? 'wallpaper:' + slot : imageKey(slot, entry.hash);
         const image = await result(store.get(key));
-        if (entry.id ? image?.id === entry.id : image?.queuedAt === entry.queuedAt) return image?.blob;
+        if (!image || (entry.id ? image.id !== entry.id : image.queuedAt !== entry.queuedAt)) return;
+        return withMaps ? { blob: image.blob, mask: image.mask, scene: image.scene } : image.blob;
     });
 }
 
@@ -74,22 +75,46 @@ export async function enqueueWallpaper(slot, source, fresh) {
     return added;
 }
 
-export async function takeWallpaper(slot, expected, sender) {
-    const next = await transaction(['settings'], 'readwrite', async store => {
-        const key = 'wallpaper:' + slot;
-        const current = await result(store.get(key));
-        if (!current?.api || current.id !== expected) return;
-        const queue = await list(store, slot);
-        if (!queue.length) return null;
-        const hash = queue.shift();
-        const entry = imageKey(slot, hash);
-        const { blob, width, height, faces, scene } = await result(store.get(entry));
-        const image = { ...current, blob, width, height, faces, scene, hash, manualY: false, updated: Date.now(), id: crypto.randomUUID() };
-        store.delete(entry);
-        store.put(queue, queueKey(slot));
-        store.put(image, key);
-        return image;
-    });
+export async function takeWallpaper(slot, expected, sender, decode) {
+    const key = 'wallpaper:' + slot;
+    let next;
+    for (let i = 0; i <= wallpaperLimit; i++) {
+        const candidate = await transaction(['settings'], 'readonly', async store => {
+            const [hash] = await list(store, slot);
+            if (hash === undefined) return (await result(store.get(key)))?.id === expected ? null : undefined;
+            return { hash, item: await result(store.get(imageKey(slot, hash))) };
+        });
+        if (!candidate) {
+            next = candidate;
+            break;
+        }
+        const { hash, item } = candidate;
+        const { blob, width, height, faces, scene, lightY, mask, segmentMs, segmentError, analysis } = item ?? {};
+        let valid = blob instanceof Blob && blob.size > 0 && Number.isInteger(width) && width > 0 &&
+            Number.isInteger(height) && height > 0 && (faces == null || Array.isArray(faces) && faces.every(Boolean));
+        if (valid && decode) {
+            try { await decode(blob); }
+            catch (error) {
+                if (error.name !== 'EncodingError') throw error;
+                valid = false;
+            }
+        }
+        next = await transaction(['settings'], 'readwrite', async store => {
+            const current = await result(store.get(key));
+            if (!current?.api || current.id !== expected) return;
+            const queue = await list(store, slot);
+            if (queue[0] !== hash) return false;
+            store.delete(imageKey(slot, hash));
+            store.put(queue.slice(1), queueKey(slot));
+            if (!valid) return false;
+            const image = { ...current, blob, width, height, faces, scene, lightY, mask, segmentMs, segmentError, analysis,
+                hash, manualY: false, updated: Date.now(), id: crypto.randomUUID() };
+            store.put(image, key);
+            return image;
+        });
+        if (next !== false) break;
+        next = null;
+    }
     if (next !== undefined) void pulse(next ? 'wallpaperChanged' : 'wallpaperDemand', { slot, sender, take: true, token: crypto.randomUUID() });
     return next;
 }

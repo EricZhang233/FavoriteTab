@@ -2,7 +2,7 @@ import { setupInspector } from './inspector.js';
 import { storageUsage, formatUsage } from './storage-usage.js';
 import { snapshot, databaseName, schema } from '../shared/database.js';
 import { iconStats } from '../icons/icon-cache.js';
-import { slots } from '../personalization/wallpapers.js';
+import { slots, framingVersion } from '../personalization/wallpapers.js';
 import { wallpaperSnapshot, wallpaperPreview, wallpaperLimit } from '../personalization/wallpaper-queue.js';
 import { cacheMessages } from '../shared/messages.js';
 import { recentLimit } from '../quotes/quote-recent.js';
@@ -198,6 +198,54 @@ function releasePicture(row) {
     row.preview.replaceChildren();
 }
 
+function renderModels(snapshots) {
+    const all = snapshots.flatMap(({ current, entries }) => current ? [current, ...entries] : entries);
+    const segmented = all.filter(entry => entry.maskBytes === 4096);
+    const analyzed = all.filter(entry => entry.candidates != null || entry.segmentError || entry.maskBytes);
+    const timing = key => {
+        const samples = analyzed.map(entry => entry.analysis?.[key]).filter(Number.isFinite);
+        return samples.length ? Math.round(samples.reduce((a, b) => a + b, 0) / samples.length) + ' ms · n=' + samples.length : '—';
+    };
+    const values = key => [...new Set(analyzed.map(entry => entry.analysis?.[key]).filter(v => v != null))];
+    const model = (file, key) => [file, ...values(key).map(size)].join(' · ');
+    const counts = name => analyzed.reduce((sum, entry) => sum + (entry.candidates ?? []).filter(f => f.model === name).length, 0);
+    const failures = analyzed.filter(entry => entry.segmentError).length;
+    rows(get('models'), [
+        ['framingVersion', framingVersion],
+        ['AnimeFace', model('lbpcascade_animeface.xml', 'animeBytes')],
+        ['Pico', model('facefinder.bin', 'picoBytes')],
+        ['U²-NetP', model('u2netp.onnx', 'modelBytes')],
+        ['ONNX Runtime Web', [...values('runtime'), 'WASM', ...values('threads').map(n => 'numThreads=' + n)].join(' · ')],
+        [tr('候选人脸', 'Face candidates'), 'AnimeFace ' + counts('anime') + ' · Pico ' + counts('pico')],
+        [tr('主体热力图', 'Foreground masks'), segmented.length + ' × 64 × 64 · ' + size(segmented.length * 4096)],
+        [tr('分割状态', 'Segmentation'), tr('完成 ', 'Ready ') + segmented.length + tr(' · 失败 ', ' · Failed ') + failures +
+            tr(' · 未记录 ', ' · Unrecorded ') + (analyzed.length - segmented.length - failures)],
+        ['AnimeFace · avg', timing('animeMs')],
+        ['Pico · avg', timing('picoMs')],
+        ['U²-NetP · avg', timing('inferenceMs')],
+        ['scene · avg', timing('sceneMs')],
+        [tr('会话初始化', 'Cold starts'), analyzed.filter(entry => entry.analysis?.cold === true).length +
+            tr(' · 复用 ', ' · Reused ') + analyzed.filter(entry => entry.analysis?.cold === false).length],
+    ]);
+}
+
+function mapPreview(values, width, label, entry) {
+    const canvas = node('canvas');
+    canvas.width = width;
+    canvas.height = 64;
+    canvas.style.aspectRatio = entry.width + ' / ' + entry.height;
+    const ctx = canvas.getContext('2d');
+    const pixels = ctx.createImageData(width, 64);
+    for (let i = 0; i < values.length; i++) {
+        pixels.data.fill(values[i], i * 4, i * 4 + 3);
+        pixels.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    const figure = node('figure');
+    figure.append(canvas, node('figcaption', label + ' · ' + width + ' × 64'));
+    return figure;
+}
+
 function pictureRow(slot, entry) {
     const item = node(entry.id ? 'div' : 'li'), details = node('details'), summary = node('summary');
     const preview = node('div'), fields = node('dl');
@@ -206,11 +254,14 @@ function pictureRow(slot, entry) {
     const bytes = entry.bytes == null ? tr('图片数据缺失', 'Image data missing') : size(entry.bytes);
     const faces = entry.candidates === undefined ? tr('未检测', 'Not scanned') :
         entry.candidates === null ? tr('检测失败', 'Detection failed') : tr('人脸', 'Faces') + ' ' + entry.faces;
-    summary.textContent = [entry.id ? tr('当前图片', 'Current image') : date(entry.queuedAt), dimensions, bytes, faces].join(' · ');
+    const segmentation = entry.maskBytes === 4096 ? 'U²-NetP' + (entry.segmentMs != null ? ' ' + entry.segmentMs + ' ms' : '') :
+        entry.segmentError ? tr('分割失败', 'Segmentation failed') : entry.candidates ? tr('无主体热力图', 'No mask') : null;
+    summary.textContent = [entry.id ? tr('当前图片', 'Current image') : date(entry.queuedAt), dimensions, bytes, faces, segmentation].filter(Boolean).join(' · ');
     rows(fields, [
         ['SHA-256', entry.hash ?? '—'], ['MIME', entry.mime || '—'],
-        ...Object.entries(entry).filter(([key]) => !['hash', 'mime', 'bytes', 'faces', 'candidates'].includes(key))
+        ...Object.entries(entry).filter(([key]) => !['hash', 'mime', 'bytes', 'faces', 'candidates', 'analysis'].includes(key))
             .map(([key, value]) => [key, String(value)]),
+        ...Object.entries(entry.analysis ?? {}).map(([key, value]) => ['analysis.' + key, JSON.stringify(value)]),
         ...(entry.candidates ?? []).map((face, i) => ['faces[' + i + ']', JSON.stringify(face)]),
     ]);
     details.append(summary, preview, fields);
@@ -220,7 +271,7 @@ function pictureRow(slot, entry) {
         if (!details.open || !details.isConnected) return;
         const token = row.token = Symbol();
         try {
-            const blob = await wallpaperPreview(slot, entry);
+            const { blob, mask, scene } = await wallpaperPreview(slot, entry, true) ?? {};
             if (token !== row.token || !details.isConnected) return;
             if (!blob) throw Error('missing');
             const img = node('img');
@@ -228,6 +279,11 @@ function pictureRow(slot, entry) {
             img.onerror = () => { if (row.token === token) preview.textContent = tr('图片解码失败', 'Image decoding failed'); };
             img.src = row.url = URL.createObjectURL(blob);
             preview.replaceChildren(img);
+            const maps = node('div');
+            maps.className = 'framing-maps';
+            if (mask?.length === 4096) maps.append(mapPreview(mask, 64, 'U²-NetP', entry));
+            if (scene?.length === 3072) maps.append(mapPreview(scene, 48, tr('场景细节', 'Scene detail'), entry));
+            if (maps.childElementCount) preview.append(maps);
         } catch {
             if (row.token === token) preview.textContent = tr('预览不可用', 'Preview unavailable');
         }
@@ -262,6 +318,7 @@ function renderPictures() {
 get('wallpaper-details').ontoggle = renderPictures;
 
 function renderWallpapers(snapshots, session, settings, windows) {
+    renderModels(snapshots);
     const queues = snapshots.map(snapshot => snapshot.entries);
     const names = wallpaperNames();
     const total = queues.reduce((sum, entries) => sum + entries.length, 0);
@@ -295,7 +352,7 @@ function renderWallpapers(snapshots, session, settings, windows) {
             data.push([tr('最近补充', 'Latest refill'), [states[latest.state] ?? latest.state, date(latest.time), latest.duration + ' ms',
                 latest.errorName && latest.phase + ' · ' + latest.errorName].filter(Boolean).join(' · ')]);
             if (latest.timing) data.push([tr('阶段耗时', 'Stage timing'), [...Object.entries(latest.timing).map(([k, v]) => k + ' ' + v + ' ms'),
-                'misses ' + latest.misses].join(' · ')]);
+                'misses ' + latest.misses, 'concurrency ' + (latest.concurrency ?? '—')].join(' · ')]);
         }
     }
     rows(get('wallpaper-stats'), data);

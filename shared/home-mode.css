@@ -1,0 +1,19 @@
+.mode { cursor: pointer; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.mode { padding: 12px; display: grid; grid-template-columns: 16px 1fr; column-gap: 8px; align-content: start; }
+.mode .preview { grid-area: 1 / 1 / 2 / -1; }
+.mode small { grid-column: 2; }
+.mode:has(:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.mode input { width: 16px; height: 16px; margin: 0; align-self: center; }
+.preview { display: block; position: relative; height: 82px; border-radius: 7px; overflow: hidden; margin-bottom: 10px; background: linear-gradient(135deg, #84cfff, #8075dd 58%, #ebadd9); }
+.preview::before, .preview::after { content: ""; position: absolute; }
+.cover > span { position: absolute; }
+.cover::before { inset: 0; background: #28245442; backdrop-filter: blur(6px); }
+.cover-photo { inset: 0; background: inherit; }
+.cover-photo::before { content: ""; position: absolute; inset: 0; background: #37327855; clip-path: polygon(0 72%, 35% 25%, 76% 82%, 100% 58%, 100% 100%, 0 100%); }
+.cover-quote { bottom: 14px; left: 27%; right: 27%; height: 4px; border-radius: 4px; background: white; }
+.cover-grid { transform: translateY(52px); }
+.tiles::before { inset: 9px 8% auto; height: 22px; background: #fffe; border-radius: 4px; }
+.tiles::after, .cover-grid { left: 8%; top: 38px; width: 84%; height: 34px; background: repeating-linear-gradient(to right, white 0 30%, transparent 30% 35%); mask-image: linear-gradient(black 14px, transparent 14px 20px, black 20px); }
+@media (forced-colors: active) {
+    .mode:has(:checked) { outline: 2px solid Highlight; }
+}

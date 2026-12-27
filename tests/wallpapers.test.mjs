@@ -3,11 +3,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseCascade, detectFaces, selectFaces, selectConfirmedFaces } from '../personalization/anime-faces.js';
 import { coverFrame, coverPath, focusY, position } from '../personalization/wallpapers.js';
-import { photoFaces, sceneMap, scatteredDetections } from '../personalization/scene.js';
+import { photoFaces, sceneMap, scatteredDetections, lightFocus } from '../personalization/scene.js';
 import { resetDatabase } from './test-db.mjs';
 import { readWallpaper, readWallpaperApiDismissed, dismissWallpaperApi, restoreWallpaperApiDefault, saveWallpaper, removeWallpaper, nextRefresh, centered, frameSize, pan, fetchWallpaper } from '../personalization/wallpapers.js';
 import { normalize } from '../shared/settings.js';
 import { textColor } from '../personalization/header-contrast.js';
+
+test('moving wallpaper retains ink near the threshold and switches on clear contrast', () => {
+    for (const ink of ['black', 'white']) {
+        assert.equal(textColor([117, 117, 117, 255], 0, 255, ink), ink);
+        assert.equal(textColor([90, 90, 90, 255], 0, 255, ink), 'white');
+        assert.equal(textColor([150, 150, 150, 255], 0, 255, ink), 'black');
+    }
+});
 import { backupSettings, readBackup } from '../settings/settings-backup.js';
 
 test('cascade retains the highest ranked window even when every window fails', () => {
@@ -76,6 +84,21 @@ test('sideways faces stay centered on the eye line when the actual card height c
     }
 });
 
+test('immersive card keeps a confirmed tilted portrait above a bright skyline', () => {
+    const pixels = new Uint8ClampedArray(192 * 128 * 4).fill(255);
+    pixels.fill(0, 0, 192 * 80 * 4);
+    const face = { x: .382, y: .3485, w: .149, h: .236, votes: 2, confirmed: true, angle: -10, body: .369 };
+    const image = { ...centered, width: 1089, height: 691, autoFocus: true,
+        faces: [face], scene: sceneMap(pixels, 192, 128) };
+    const card = coverPath(image, 1089, 691, 1049, 200).at(-1);
+    for (const y of [196, 225]) {
+        const eye = card.top + card.height * y / 691;
+        assert.ok(eye > 50 && eye < 130);
+    }
+    face.confirmed = false;
+    assert.ok(coverFrame(image, 1049, 200).top < card.top - 60);
+});
+
 test('scene framing follows a horizon over a weak false positive and preserves a flat image', () => {
     const pixels = new Uint8ClampedArray(192 * 128 * 4).fill(255);
     const image = { ...centered, width: 192, height: 128, y: .37, autoFocus: true,
@@ -97,6 +120,86 @@ test('body contrast influences weak candidate ranking and preserves a matched pa
     const a = { votes: 2, body: .9, paired: true }, b = { votes: 2, body: .6, paired: true };
     assert.deepEqual(selectFaces([{ votes: 1, body: 0 }, b, a]), [a, b]);
     assert.deepEqual(selectFaces([{ votes: 2, body: .5 }, { votes: 2, body: .8 }]), [{ votes: 2, body: .8 }]);
+});
+
+test('foreground mask follows the visible subject without overriding a reliable group or manual positioning', () => {
+    const mask = new Uint8Array(4096);
+    for (let y = 39; y <= 55; y++) mask.fill(255, y * 64 + 20, y * 64 + 44);
+    const image = { ...centered, width: 1000, height: 1000, autoFocus: true, mask };
+    const center = focusY(image, 1000, 180) * .82 + .09;
+    assert.ok(center > .61 && center < .85);
+    const faces = [.33, .65].map(x => ({ x, y: .25, h: .15, paired: true, votes: 8 }));
+    assert.ok(focusY({ ...image, faces }, 1000, 180) < .31);
+    assert.equal(focusY({ ...image, manualY: true }, 1000, 180), .5);
+    mask.fill(255);
+    assert.equal(focusY(image, 1000, 180), .5);
+    mask.fill(0);
+    assert.equal(focusY(image, 1000, 180), .5);
+});
+
+test('joint framing favors a central group over a high scoring isolated photo detection', () => {
+    const photo = { model: 'pico', x: .09, y: .82, h: .26, votes: 18, score: 65 };
+    const group = [.36, .62].map((x, i) => ({ model: 'anime', x, y: .32 + .04 * i, h: .16, votes: 6, paired: true }));
+    const image = { ...centered, width: 1600, height: 1000, autoFocus: true, lightY: .74 };
+    for (const faces of [[photo, ...group], [...group, photo]]) {
+        const center = focusY({ ...image, faces }, 1600, 200) * .8 + .1;
+        assert.ok(center > .28 && center < .4);
+    }
+});
+
+test('overlapping cross-model evidence supports one portrait against an unrelated highlight', () => {
+    const photo = { model: 'pico', x: .5, y: .28, h: .15, votes: 2, score: 6 };
+    const anime = { model: 'anime', x: .5, y: .29, h: .15, votes: 2 };
+    const image = { ...centered, width: 1600, height: 1000, autoFocus: true, lightY: .72 };
+    for (const faces of [[photo], [anime]]) assert.ok(focusY({ ...image, faces }, 1600, 200) > .6);
+    const center = focusY({ ...image, faces: [photo, anime] }, 1600, 200) * .8 + .1;
+    assert.ok(center > .25 && center < .31);
+    assert.equal(photo.agreement, undefined);
+});
+
+test('localized backlight keeps opposing profiles in narrow cards when only edge props are detected', () => {
+    const pixels = new Uint8ClampedArray(200 * 100 * 4);
+    assert.equal(lightFocus(pixels, 200, 100), null);
+    for (let y = 14; y < 66; y++) pixels.fill(255, (200 * y + 80) * 4, (200 * y + 120) * 4);
+    const lightY = lightFocus(pixels, 200, 100);
+    const image = { ...centered, width: 1920, height: 1080, autoFocus: true, lightY,
+        faces: [{ x: .14, y: .4, votes: 13, h: .15 }, { x: .3, y: .68, votes: 4, h: .24 }] };
+    for (const height of [120, 200]) {
+        const frame = coverPath(image, 1089, 691, 1049, height).at(-1);
+        for (const eye of [.30, .395]) {
+            const y = frame.top + frame.height * eye;
+            assert.ok(y > 20 && y < height - 20);
+        }
+    }
+    pixels.fill(255);
+    assert.equal(lightFocus(pixels, 200, 100), null);
+});
+
+test('a large weak torso detection does not push a staggered pair above the card', () => {
+    const faces = [
+        { x: .3415, y: .3031, w: .0894, h: .1586, votes: 5, paired: true, body: .285 },
+        { x: .6321, y: .4589, w: .0849, h: .1507, votes: 3, paired: true, body: .093 },
+        { x: .2256, y: .641, w: .2175, h: .386, votes: 3, body: 0 }
+    ];
+    const image = { ...centered, width: 1920, height: 1080, autoFocus: true, faces };
+    const frame = coverPath(image, 1089, 691, 1049, 200).at(-1);
+    for (const y of [.292, .32, .448]) {
+        const eye = frame.top + frame.height * y;
+        assert.ok(eye > 30 && eye < 170);
+    }
+});
+
+test('a confirmed lower corner profile does not displace the central portrait in the card', () => {
+    const profile = { x: .09, y: .65, w: .12, h: .21, votes: 22, confirmed: true, body: .66 };
+    const subject = { x: .54, y: .21, w: .14, h: .245, votes: 7, body: .59 };
+    const faces = selectConfirmedFaces([profile, subject]);
+    assert.ok(faces.includes(subject));
+    const image = { ...centered, width: 1228, height: 691, autoFocus: true, faces };
+    for (const height of [120, 200, 240, 350]) {
+        const frame = coverPath(image, 1089, 691, 1049, height).at(-1);
+        const eye = frame.top + frame.height * .195;
+        assert.ok(eye > height * .2 && eye < height * .7);
+    }
 });
 
 test('mirrored profile outweighs paired corner lettering and sideways reflections', () => {
@@ -183,6 +286,24 @@ test('wallpapers persist separately and obsolete requests cannot replace or revi
     assert.equal((await readWallpaper('page')).zoom, 2);
 });
 
+test('pending API persists separately from the displayed wallpaper until replaced or removed', async () => {
+    const { savePendingApi, readPendingApi } = await import('../personalization/wallpapers.js');
+    await resetDatabase();
+    const photo = { blob: new Blob(['local']), width: 1, height: 1 };
+    await saveWallpaper('header', photo);
+    const api = 'https://example.org/wallpaper';
+    await savePendingApi('header', api, 15);
+    await assert.rejects(savePendingApi('header', 'http://example.org/'));
+    assert.deepEqual(await readPendingApi('header'), { api, minutes: 15 });
+    assert.equal(await readPendingApi('minimal'), undefined);
+    assert.equal(await (await readWallpaper('header')).blob.text(), 'local');
+    await saveWallpaper('header', photo, undefined, true);
+    assert.equal(await readPendingApi('header'), undefined);
+    await savePendingApi('header', api);
+    await removeWallpaper('header');
+    assert.equal(await readPendingApi('header'), undefined);
+});
+
 test('wallpaper default API dismissal is per slot and persists after removal', async () => {
     await resetDatabase();
     assert.equal(await readWallpaperApiDismissed('header'), false);
@@ -218,6 +339,24 @@ test('API refresh defaults to opening only, intervals survive reopen, files stay
     assert.equal(nextRefresh({ ...image, minutes: 2 }, true, 61000), 60000);
     assert.equal(nextRefresh({ ...image, minutes: 2 }, false, 121000), 0);
     assert.equal(nextRefresh({ ...image, api: '' }, true), null);
+});
+
+test('each distinct wallpaper API gets an equal interval on every fetch', async t => {
+    const list = ' https://a.example/pc \r\n\nhttps://b.example/pc\nhttps://A.example/pc#duplicate\nhttps://c.example/pc';
+    let sample = 0;
+    const calls = [];
+    t.mock.method(Math, 'random', () => sample);
+    t.mock.method(globalThis, 'fetch', async url => {
+        calls.push(url);
+        return new Response('photo', { headers: { 'Content-Type': 'image/png' } });
+    });
+    for (sample of [0, .3333, 1 / 3, .6666, 2 / 3, .9999]) await fetchWallpaper(list);
+    await assert.rejects(fetchWallpaper(list + '\nhttp://invalid.example'), { line: 6 });
+    assert.deepEqual(calls, [...'aabbcc'].map(id => 'https://' + id + '.example/pc'));
+    await resetDatabase();
+    const { savePendingApi, readPendingApi } = await import('../personalization/wallpapers.js');
+    await savePendingApi('minimal', list, 10);
+    assert.equal((await readPendingApi('minimal')).api, [...new Set(calls)].join('\n'));
 });
 
 test('wallpaper API accepts direct images and JSON without cookies or referrers', async t => {

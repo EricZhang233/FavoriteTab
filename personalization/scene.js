@@ -70,6 +70,28 @@ export function photoFaces(buffer, pixels, width, height) {
 }
 
 const cols = 48, rows = 64;
+export function lightFocus(pixels, width, height) {
+    let mass = 0, sum = 0, squares = 0;
+    for (let x = 0; x < width; x++) {
+        const weight = Math.sin(Math.PI * (x + .5) / width) ** 2;
+        for (let y = 0; y < height; y++) {
+            const i = (y * width + x) * 4;
+            const light = (pixels[i] + 2 * pixels[i + 1] + pixels[i + 2]) / 4;
+            if (light <= 230) continue;
+            const value = (light - 230) / 25 * weight * pixels[i + 3] / 255;
+            const position = (y + .5) / height;
+            mass += value;
+            sum += value * position;
+            squares += value * position ** 2;
+        }
+    }
+    if (mass < width * height * .012 || mass > width * height * .15) return null;
+    const center = sum / mass;
+    const spread = Math.sqrt(Math.max(0, squares / mass - center ** 2));
+    if (center <= .2 || center >= .8 || spread >= .18) return null;
+    return center - spread / 3;
+}
+
 export function sceneMap(pixels, width, height) {
     const map = new Float32Array(cols * rows), counts = new Uint32Array(map.length);
     function contrast(a, b) {
@@ -95,8 +117,47 @@ export function scatteredDetections(faces) {
         !faces.some(a => faces.filter(b => Math.abs(a.y - b.y) <= Math.max(.065, a.h)).length > faces.length * .6);
 }
 
-export function sceneFocus(map, left, span, band, fallback, hint) {
-    if (map?.length !== rows * cols) return fallback;
+export function subjectProfile(mask, left, span) {
+    if (mask?.length !== 4096) return null;
+    const rows = new Float32Array(64);
+    let mass = 0, moment = 0, peak = 0, total = 0;
+    for (let x = 0; x < 64; x++) {
+        const u = ((x + .5) / 64 - left) / span;
+        if (u < 0 || u > 1) continue;
+        const weight = .3 + .7 * Math.sin(Math.PI * u) ** 2;
+        total += weight;
+        for (let y = 0; y < 64; y++) {
+            const value = mask[y * 64 + x] / 255;
+            const strength = weight * value ** 2;
+            rows[y] += strength;
+            mass += strength;
+            moment += strength * (y + .5) / 64;
+            peak = Math.max(peak, value);
+        }
+    }
+    const coverage = mass / (64 * total);
+    if (!total || peak < .45 || coverage < .004 || coverage > .93) return null;
+    const max = Math.max(...rows);
+    const center = moment / mass;
+    let spread = 0;
+    for (let i = 0; i < 64; i++) spread += rows[i] * ((i + .5) / 64 - center) ** 2;
+    return { rows, max, center: center - .4 * Math.sqrt(spread / mass), peak };
+}
+
+export function subjectScore(profile, center, band) {
+    let score = 0, weight = 0;
+    for (let i = 0; i < 64; i++) {
+        const distance = Math.abs((i + .5) / 64 - center) / Math.max(.025, band / 2);
+        if (distance >= 1) continue;
+        score += profile.rows[i] * (1 - distance * distance);
+        weight += 1 - distance * distance;
+    }
+    const alignment = Math.max(0, 1 - Math.abs(profile.center - center) / Math.max(.2, band));
+    return profile.peak * (.6 * score / (profile.max * weight) + .4 * alignment);
+}
+
+export function sceneScores(map, left, span, band) {
+    if (map?.length !== rows * cols) return null;
     const profile = new Float32Array(rows);
     for (let x = Math.floor(left * cols); x < Math.min(cols, Math.ceil((left + span) * cols)); x++) {
         const across = ((x + .5) / cols - left) / span;
@@ -104,8 +165,8 @@ export function sceneFocus(map, left, span, band, fallback, hint) {
         for (let y = 0; y < rows; y++) profile[y] += weight * Math.sqrt(map[y * cols + x]);
     }
     const peak = Math.max(...profile);
-    if (!peak) return fallback;
-    let best = -Infinity, position = fallback;
+    if (!peak) return null;
+    const scores = new Float32Array(129);
     for (let i = 0; i <= 128; i++) {
         const center = band / 2 + (1 - band) * i / 128;
         let score = 0, weight = 0;
@@ -115,9 +176,13 @@ export function sceneFocus(map, left, span, band, fallback, hint) {
             score += profile[y] * (1 - d * d);
             weight += 1 - d * d;
         }
-        score = score / (weight * peak) - 1.9 * (center - .5) ** 2 - .26 * (i / 64 - 1) ** 6;
-        if (hint) score += .08 * Math.max(0, 1 - Math.abs(center - hint.y) / band);
-        if (score > best) { best = score; position = i / 128; }
+        scores[i] = score / weight;
     }
-    return position;
+    const best = Math.max(...scores);
+    if (!best) return null;
+    for (let i = 0; i <= 128; i++) {
+        const center = band / 2 + (1 - band) * i / 128;
+        scores[i] = scores[i] / best - 1.9 * (center - .5) ** 2 - .26 * (i / 64 - 1) ** 6;
+    }
+    return scores;
 }

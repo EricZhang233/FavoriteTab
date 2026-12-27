@@ -1,6 +1,6 @@
 import { tr, report } from '../shared/actions.js';
 import { saveSetting } from '../shared/settings.js';
-import { slots, centered, pan, position, focusY, detectHeader, readWallpaper, readWallpaperApiDismissed, dismissWallpaperApi, restoreWallpaperApiDefault, saveWallpaper, removeWallpaper, prepareWallpaper, fetchWallpaper } from './wallpapers.js';
+import { slots, wallpaperApis, readPendingApi, savePendingApi, pan, position, detectHeader, readWallpaper, readWallpaperApiDismissed, dismissWallpaperApi, restoreWallpaperApiDefault, saveWallpaper, removeWallpaper, prepareWallpaper, fetchWallpaper } from './wallpapers.js';
 
 const defaultWallpaperApi = 'https://t.alcy.cc/pc';
 
@@ -12,16 +12,20 @@ function editor(slot) {
     panel.dataset.slot = slot;
     panel.hidden = minimal;
     const get = selector => panel.querySelector(selector);
-    const file = get('[type=file]'), address = get('[type=url]'), interval = get('[type=number]');
+    const file = get('[type=file]'), address = get('textarea'), interval = get('[type=number]');
     const mode = get('.remote select'), preview = get('.picture'), img = get('img');
     preview.classList.toggle('header-preview', slot === 'header');
     const zoom = get('.zoom'), hydrogen = get('.hydrogen');
     const height = document.getElementById('header-height');
-    const status = get('[role=status]'), apply = get('.apply');
+    const status = get('[role=status]');
+    let writes = Promise.resolve(), serial = 0, moved = false;
     let draft, saved, source, drag, busy = false, dirty = false, defaultDismissed = false, prefilled = false, revision = 0;
     if (header) get('.header-options').append(zoom.closest('label'), document.getElementById('header-appearance').content.cloneNode(true));
     else get('.header-options').remove();
     const auto = get('#auto-frame');
+    if (header) zoom.closest('label').before(auto.closest('label'));
+    const locked = () => header && !!draft?.autoFocus;
+    let request;
     if (minimal) {
         const label = (selector, cn, en) => {
             const node = get(selector);
@@ -30,7 +34,7 @@ function editor(slot) {
         };
         get('[for="header-dim"]').remove();
         label('label:has(#header-ink) > span', '文字颜色', 'Text color');
-        label('label:has(#header-outline) > span', '文字描边', 'Text outline');
+        label('label:has(#header-halo) > span', '卡片文字柔光', 'Card text halo');
         hydrogen.closest('label').remove();
         for (const node of get('.header-options').querySelectorAll('[id], [for]')) {
             for (const attr of ['id', 'for']) {
@@ -38,7 +42,7 @@ function editor(slot) {
             }
         }
     }
-    const mark = () => { dirty = true; status.textContent = ''; };
+    const mark = () => { revision++; dirty = true; status.textContent = ''; };
     const online = open => {
         get('.remote').hidden = !open;
         get('.online').setAttribute('aria-expanded', String(open));
@@ -46,11 +50,19 @@ function editor(slot) {
     function layout() {
         if (!draft) return;
         const h = slot === 'header' ? Math.max(120, height.valueAsNumber) : innerHeight;
-        const ratio = slot === 'header' ? Math.max(1, innerWidth - 40) / h : innerWidth / h;
+        const full = locked();
+        const ratio = full ? draft.width / draft.height : slot === 'header' ? Math.max(1, innerWidth - 40) / h : innerWidth / h;
+        preview.classList.toggle('full-image', full);
+        preview.tabIndex = full ? -1 : 0;
+        preview.setAttribute('aria-label', get('h2').textContent + (full ? '' : ' · ' + get('.hint').textContent));
+        zoom.disabled = busy || full;
         preview.style.aspectRatio = String(ratio);
         preview.style.setProperty('--preview-width', Math.min(380, innerHeight * .46) * ratio + 'px');
         zoom.nextElementSibling.textContent = Math.round(draft.zoom * 100) + '%';
-        position(img, draft, ratio * h, h);
+        if (full) {
+            img.style.transform = 'none';
+            img.style.objectPosition = 'center';
+        } else position(img, draft, ratio * h, h);
         preview.parentElement.classList.toggle('hydrogen', !minimal && !!draft.hydrogen);
         preview.parentElement.style.setProperty('--original', draft.hydrogen ? 'url("' + img.src + '")' : 'none');
     }
@@ -63,7 +75,7 @@ function editor(slot) {
         mode.value = draft?.minutes ? 'interval' : 'open';
         get('.interval').hidden = !draft?.minutes;
         online(!!source);
-        get('.framing').hidden = get('.wallpaper-tools').hidden = !draft;
+        get('.framing').hidden = !draft;
         get('.remove').hidden = !saved;
         if (img.src) URL.revokeObjectURL(img.src);
         img.removeAttribute('src');
@@ -79,11 +91,20 @@ function editor(slot) {
         if (busy || dirty) return;
         const id = ++revision;
         try {
-            const [value, dismissed] = await Promise.all([readWallpaper(slot), readWallpaperApiDismissed(slot)]);
+            const [value, dismissed, pending] = await Promise.all([readWallpaper(slot), readWallpaperApiDismissed(slot), readPendingApi(slot)]);
             if (revision !== id || busy || dirty) return;
             saved = value;
-            defaultDismissed ||= dismissed;
+            defaultDismissed = dismissed;
             show(value);
+            if (pending) {
+                prefilled = false;
+                address.value = pending.api;
+                interval.value = pending.minutes || 60;
+                mode.value = pending.minutes ? 'interval' : 'open';
+                get('.interval').hidden = !pending.minutes;
+                online(true);
+                status.textContent = tr('图片尚未更新，按 Ctrl + Enter 重试。', 'Image not updated. Press Ctrl + Enter to retry.');
+            }
         } catch { status.textContent = tr('无法读取壁纸。', 'Cannot read wallpaper.'); }
     }
     async function work(task) {
@@ -91,34 +112,44 @@ function editor(slot) {
         revision++;
         busy = true;
         panel.setAttribute('aria-busy', 'true');
-        panel.querySelectorAll('input, select, button').forEach(el => el.disabled = true);
+        panel.querySelectorAll('input, textarea, select, button').forEach(el => el.disabled = true);
         try { await task(); }
         finally {
             busy = false;
             panel.removeAttribute('aria-busy');
-            panel.querySelectorAll('input, select, button').forEach(el => el.disabled = false);
+            panel.querySelectorAll('input, textarea, select, button').forEach(el => el.disabled = false);
+            zoom.disabled = locked();
         }
     }
     function choose(local) {
-        work(async () => {
+        if (!local && !validInterval()) return;
+        request?.abort();
+        const controller = request = new AbortController();
+        const run = async () => {
             status.textContent = tr('正在读取图片…', 'Loading image…');
             try {
-                const api = local ? '' : address.value.trim();
-                const blob = local || await fetchWallpaper(api, AbortSignal.timeout(20000));
+                const api = local ? '' : wallpaperApis(address.value).join('\n');
+                if (api) await savePendingApi(slot, api, mode.value === 'interval' ? interval.valueAsNumber : 0);
+                const blob = local || await fetchWallpaper(api, AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]));
                 const image = await prepareWallpaper(blob);
                 if (header) {
                     image.autoFocus = api && !draft?.api ? true : draft?.autoFocus ?? !!api;
                     if (api && draft) Object.assign(image, { x: draft.x, y: draft.y, zoom: draft.zoom });
                     if (image.autoFocus) Object.assign(image, await detectHeader(image.blob));
                 }
+                if (controller.signal.aborted) return;
                 const minutes = api && mode.value === 'interval' ? Number(interval.value) || 60 : 0;
-                mark();
-                show({ ...image, api, minutes, hydrogen: slot === 'header' && hydrogen.checked });
-                status.textContent = tr('预览中，点击「应用」保存。', 'Preview only. Click Apply to save.');
-            } catch {
-                status.textContent = tr('无法读取图片，请检查格式、大小或接口地址。', 'Check the image format, size or API address.');
+                await commit({ ...image, api, minutes, hydrogen: slot === 'header' && hydrogen.checked }, true);
+            } catch (error) {
+                if (error.line && !controller.signal.aborted) {
+                    status.textContent = tr(`第 ${error.line} 行需要有效的 HTTPS 地址。`, `Enter a valid HTTPS URL on line ${error.line}.`);
+                    return;
+                }
+                if (!controller.signal.aborted) status.textContent = tr('无法读取图片，请检查格式、大小或接口地址。', 'Check the image format, size or API address.');
             }
-        });
+        };
+        if (local) work(run);
+        else { mark(); void run(); }
     }
     get('.pick').onclick = () => file.click();
     file.onchange = () => {
@@ -130,6 +161,7 @@ function editor(slot) {
         if (!get('.remote').hidden) address.focus();
     };
     get('.restore-api').onclick = () => {
+        request?.abort();
         const wasDismissed = defaultDismissed;
         address.value = defaultWallpaperApi;
         mode.value = 'open';
@@ -137,14 +169,31 @@ function editor(slot) {
         prefilled = true;
         defaultDismissed = false;
         mark();
+        address.focus();
         void restoreWallpaperApiDefault(slot).catch(error => {
             defaultDismissed = wasDismissed;
             report(error);
         });
     };
-    get('.fetch').onclick = () => choose();
-    address.onkeydown = e => { if (e.key === 'Enter') choose(); };
+    address.onblur = event => {
+        if (busy || event.relatedTarget?.closest('.restore-api, .pick, .remove')) return;
+        const api = address.value.trim();
+        if (!api || (api === source && !prefilled)) {
+            void savePendingApi(slot, '').catch(report);
+            if (source) address.value = source;
+            dirty = false;
+            return;
+        }
+        choose();
+    };
+    address.onkeydown = e => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+            e.preventDefault();
+            address.blur();
+        }
+    };
     address.oninput = () => {
+        request?.abort();
         mark();
         if (prefilled && !address.value.trim()) {
             prefilled = false;
@@ -155,93 +204,114 @@ function editor(slot) {
             });
         }
     };
+    function validInterval() {
+        if (mode.value !== 'interval' || (interval.checkValidity() && Number.isSafeInteger(interval.valueAsNumber))) return true;
+        status.textContent = tr('请输入正整数分钟数。', 'Enter a positive whole number of minutes.');
+        return false;
+    }
+    function saveInterval() {
+        mark();
+        if (!validInterval()) return;
+        if (address.value.trim() && address.value.trim() !== source) {
+            choose();
+            return;
+        }
+        if (!source) return;
+        draft.minutes = mode.value === 'interval' ? interval.valueAsNumber : 0;
+        commit(draft);
+    }
     interval.oninput = mark;
-    mode.onchange = () => { get('.interval').hidden = mode.value !== 'interval'; mark(); };
+    interval.onchange = saveInterval;
+    mode.onchange = () => { get('.interval').hidden = mode.value !== 'interval'; saveInterval(); };
     function adjust() {
         mark();
-        draft.zoom = zoom.valueAsNumber / 100;
+        if (!locked()) draft.zoom = zoom.valueAsNumber / 100;
         draft.hydrogen = slot === 'header' && hydrogen.checked;
         layout();
     }
-    zoom.oninput = hydrogen.onchange = adjust;
+    zoom.oninput = adjust;
+    zoom.onchange = hydrogen.onchange = () => { adjust(); commit(draft); };
     if (header) auto.onchange = () => work(async () => {
         mark();
-        if (!auto.checked) draft.y = focusY(draft, preview.clientWidth, preview.clientHeight);
         draft.autoFocus = auto.checked;
         draft.manualY = false;
-        if (auto.checked && !draft.scene) Object.assign(draft, await detectHeader(draft.blob));
+        if (auto.checked && (!draft.scene || !draft.mask)) Object.assign(draft, await detectHeader(draft.blob));
         layout();
+        await commit(draft);
     });
     if (header) height.addEventListener('input', layout);
-    get('.reset-frame').onclick = () => {
-        Object.assign(draft, centered);
-        draft.manualY = false;
-        zoom.value = 100;
-        adjust();
-    };
     function move(dx, dy) {
-        if (!draft || busy) return;
+        if (!draft || busy || locked()) return;
         mark();
-        if (header && draft.autoFocus && dy) {
-            draft.y = focusY(draft, preview.clientWidth, preview.clientHeight);
-            draft.manualY = true;
-        }
         Object.assign(draft, pan(draft, preview.clientWidth, preview.clientHeight, dx, dy));
         layout();
     }
     preview.onpointerdown = event => {
-        if (event.button || busy) return;
+        if (event.button || busy || locked()) return;
         preview.setPointerCapture(event.pointerId);
         drag = event;
     };
     preview.onpointermove = event => {
         if (drag?.pointerId !== event.pointerId) return;
         move(event.clientX - drag.clientX, event.clientY - drag.clientY);
+        moved = true;
         drag = event;
     };
-    preview.onlostpointercapture = () => { drag = null; };
+    preview.onlostpointercapture = () => {
+        drag = null;
+        if (moved) commit(draft);
+        moved = false;
+    };
     preview.onkeydown = event => {
         const delta = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[event.key];
-        if (delta) { event.preventDefault(); move(...delta); }
+        if (delta && !busy && draft && !locked()) { event.preventDefault(); move(...delta); commit(draft); }
     };
-    async function commit(value) {
-        await work(async () => {
+    function commit(image, replace = false) {
+        const value = image && { ...image };
+        const id = ++serial;
+        const change = ++revision;
+        dirty = true;
+        status.textContent = '';
+        writes = writes.then(async () => {
+            if (id !== serial) return;
             try {
-                if (value) await saveWallpaper(slot, value);
+                if (value) await saveWallpaper(slot, value, undefined, replace);
                 else await removeWallpaper(slot);
                 saved = value;
+                if (id !== serial || change !== revision) return;
                 if (!value) defaultDismissed = true;
+                if (replace) show(value);
+                dirty = !replace && (drag != null || address.value.trim() !== source);
+                status.textContent = value ? '' : tr('已移除', 'Removed');
+            } catch {
+                if (id !== serial || change !== revision) return;
                 dirty = false;
-                show(value);
-                status.textContent = value ? tr('已应用', 'Applied') : tr('已移除', 'Removed');
-            } catch { status.textContent = tr('保存失败，请检查存储空间。', 'Could not save. Check available storage.'); }
+                show(saved);
+                status.textContent = tr('保存失败，请检查存储空间。', 'Could not save. Check available storage.');
+            }
         });
+        return writes;
     }
-    apply.onclick = () => {
-        if (address.value.trim() !== source) {
-            online(true);
-            status.textContent = tr('请先获取新地址的预览。', 'Preview the new address first.');
-            return;
-        }
-        if (source && mode.value === 'interval' && (!interval.value || !interval.checkValidity() || !Number.isSafeInteger(interval.valueAsNumber))) {
-            online(true);
-            status.textContent = tr('请输入正整数分钟数。', 'Enter a positive whole number of minutes.');
-            interval.focus();
-            return;
-        }
-        commit({ ...draft, minutes: source && mode.value === 'interval' ? interval.valueAsNumber : 0 });
+    get('.remove').onclick = () => {
+        request?.abort();
+        work(() => commit(null, true));
     };
-    get('.remove').onclick = () => commit(null);
-    get('.cancel').onclick = () => { dirty = false; status.textContent = ''; load(); };
     window.addEventListener('resize', layout);
     chrome.storage.onChanged.addListener((changes, area) => {
+        const change = changes.wallpaperDefaultChanged?.newValue;
+        if (area === 'session' && change?.slot === slot && !dirty && !busy && !draft) {
+            defaultDismissed = change.dismissed;
+            prefilled = !defaultDismissed;
+            address.value = prefilled ? defaultWallpaperApi : '';
+            mode.value = 'open';
+            get('.interval').hidden = true;
+        }
         if (area === 'session' && changes.wallpaperChanged?.newValue?.slot === slot && panel.offsetWidth) load();
     });
     return settings => {
         panel.hidden = minimal !== settings.minimalMode;
         if (panel.hidden) return;
         get('h2').textContent = minimal ? tr('壁纸', 'Wallpaper') : header ? tr('一言头图', 'Quote header') : tr('首页背景', 'Page background');
-        preview.setAttribute('aria-label', get('h2').textContent + ' · ' + get('.hint').textContent);
         layout();
         load();
     };
@@ -250,7 +320,7 @@ function editor(slot) {
 function appearance(prefix) {
     const dim = document.getElementById(prefix + '-dim');
     const ink = document.getElementById(prefix + '-ink');
-    const outline = document.getElementById(prefix + '-outline');
+    const halo = document.getElementById(prefix + '-halo');
     const displayDim = () => {
         if (!dim) return;
         dim.nextElementSibling.textContent = dim.value + '%';
@@ -259,7 +329,7 @@ function appearance(prefix) {
     };
     if (dim) dim.oninput = displayDim;
     let previous;
-    for (const [input, key, field] of [[dim, prefix + 'Dim', 'valueAsNumber'], [ink, prefix + 'Ink', 'value'], [outline, prefix + 'Outline', 'checked']]) {
+    for (const [input, key, field] of [[dim, prefix + 'Dim', 'valueAsNumber'], [ink, prefix + 'Ink', 'value'], [halo, prefix + 'Outline', 'checked']]) {
         if (!input) continue;
         input.onchange = async () => {
             input.disabled = true;
@@ -275,7 +345,7 @@ function appearance(prefix) {
         previous = settings;
         if (dim) dim.value = settings[prefix + 'Dim'];
         ink.value = settings[prefix + 'Ink'];
-        outline.checked = settings[prefix + 'Outline'];
+        halo.checked = settings[prefix + 'Outline'];
         displayDim();
     };
 }

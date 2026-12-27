@@ -34,19 +34,30 @@ function mount(slot, switchBackground) {
         if (!enabled) return;
         clearTimeout(timer);
         const turn = ++generation;
-        let image = await readWallpaper(slot);
+        let image = await readWallpaper(slot, true);
         if (turn !== generation) return;
         if (header && !image?.hydrogen && !current) enablePage(true);
         waiting = false;
-        if (image?.api && nextRefresh(image, opening) === 0 && (opening || !document.hidden)) {
+        let prepared;
+        async function decode(blob) {
+            const img = new Image();
+            img.alt = '';
+            img.fetchPriority = 'high';
+            img.src = URL.createObjectURL(blob);
+            const backdrop = cover || (header && image.hydrogen) ? img.cloneNode() : null;
+            try { await Promise.all([img.decode(), backdrop?.decode()]); } finally { URL.revokeObjectURL(img.src); }
+            prepared = { img, backdrop };
+        }
+        if (image?.api && !image.pendingFraming && nextRefresh(image, opening) === 0 && (opening || !document.hidden)) {
             const before = arrivals;
-            const next = await takeWallpaper(slot, image.id, sender);
+            const next = await takeWallpaper(slot, image.id, sender, decode);
             if (turn !== generation) return;
             if (next === undefined) return load();
             waiting = next === null && !!image.minutes;
             if (waiting && before !== arrivals) return load(true);
             if (next) image = next;
-        } else if (opening && image?.api) {
+            else prepared = undefined;
+        } else if (opening && image?.api && !image.pendingFraming) {
             void pulse('wallpaperDemand', { slot, token: crypto.randomUUID() });
         }
         if (!image) {
@@ -58,12 +69,8 @@ function mount(slot, switchBackground) {
             return;
         }
         if (current?.id !== image.id) {
-            const img = new Image();
-            img.alt = '';
-            img.fetchPriority = 'high';
-            img.src = URL.createObjectURL(image.blob);
-            const backdrop = cover || (header && image.hydrogen) ? img.cloneNode() : null;
-            try { await Promise.all([img.decode(), backdrop?.decode()]); } finally { URL.revokeObjectURL(img.src); }
+            if (!prepared) await decode(image.blob);
+            const { img, backdrop } = prepared;
             if (onCard && !current && layoutReady) await layoutReady;
             if (turn !== generation) return;
             align(img, image);
@@ -73,7 +80,7 @@ function mount(slot, switchBackground) {
             host.classList.add('has-wallpaper');
             if (onCard) switchBackground(backdrop);
         }
-        const delay = nextRefresh(image, false);
+        const delay = image.pendingFraming && image.minutes ? Math.max(30000, nextRefresh(image, false)) : nextRefresh(image, false);
         if (!waiting && delay > 0) timer = setTimeout(() => load(), Math.min(2147483647, delay));
     }
     const load = opening => {

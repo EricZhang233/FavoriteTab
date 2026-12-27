@@ -167,8 +167,8 @@ new ResizeObserver(updateScrollBoundary).observe(document.body);
 updateScrollBoundary();
 
 const card = document.getElementById('hitokoto-container');
-const updateContrast = setupContrast(card);
-const minimalScroll = setupMinimalScroll(card, setScrollStart);
+const { updateContrast, onTravel } = setupContrast(card);
+const minimalScroll = setupMinimalScroll(card, setScrollStart, onTravel);
 const reveal = () => document.body.classList.remove('starting');
 let resolveFirstQuote;
 const firstQuote = new Promise(resolve => { resolveFirstQuote = resolve; });

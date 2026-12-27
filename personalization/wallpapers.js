@@ -1,7 +1,10 @@
 import { pulse, result, transaction } from '../shared/database.js';
 import { clearWallpapers, fingerprint } from './wallpaper-queue.js';
-import { sceneFocus } from './scene.js';
+import { sceneScores, subjectProfile, subjectScore } from './scene.js';
+import { confirmedPortrait } from './anime-faces.js';
+import { analyzeInWorker } from './analysis-client.js';
 
+export const framingVersion = 4;
 export const slots = ['header', 'page', 'minimal'];
 export const centered = { x: .5, y: .5, zoom: 1 };
 const limit = 20 * 1024 * 1024;
@@ -23,7 +26,7 @@ export async function detectHeader(blob) {
     try {
         worker = new Worker(new URL('./face-worker.js', import.meta.url), { type: 'module' });
         return await new Promise(resolve => {
-            timer = setTimeout(() => resolve(null), 5000);
+            timer = setTimeout(() => resolve(null), 18000);
             worker.onmessage = event => resolve(event.data);
             worker.onerror = () => resolve(null);
             worker.postMessage(blob);
@@ -42,11 +45,51 @@ export function focusY(image, width, height) {
     const band = height / size.height;
     if (band >= .99999) return image.y;
     const left = image.x * (size.width - width);
-    const faces = (image.faces ?? []).filter(face => face.x * size.width >= left && face.x * size.width <= left + width);
-    if (image.scene && !faces.some(face => face.votes >= 3 || face.paired || face.score >= 9)) {
-        return sceneFocus(image.scene, left / size.width, width / size.width, band, image.y, faces[0]);
+    const scene = sceneScores(image.scene, left / size.width, width / size.width, band);
+    const subject = subjectProfile(image.mask, left / size.width, width / size.width);
+    const light = Number.isFinite(image.lightY);
+    const candidates = (image.faces ?? []).filter(face => face.x * size.width >= left && face.x * size.width <= left + width &&
+        Number.isFinite(face.y) && face.h > 0);
+    const faces = [];
+    for (const face of candidates) {
+        const match = faces.find(other => other.model !== face.model && !other.agreement &&
+            Math.min(other.h, face.h) > .5 * Math.max(other.h, face.h) &&
+            Math.hypot((other.x - face.x) * size.width / size.height, other.y - face.y) < Math.min(other.h, face.h) * .42);
+        if (!match) faces.push({ ...face });
+        else {
+            match.agreement = true;
+            match.y = (match.y + face.y) / 2;
+            match.h = (match.h + face.h) / 2;
+            match.body = Math.max(match.body ?? 0, face.body ?? 0);
+        }
     }
-    if (!faces.length) return image.y;
+    const group = faces.filter(face => face.paired && face.votes >= 2);
+    const groupSize = group.length >= 2 && group.some(face => face.votes >= 4)
+        ? Math.max(...group.map(face => face.h)) : 0;
+    const unsupported = face => groupSize > 0 && face.h > groupSize * 1.8 &&
+        !face.confirmed && face.votes <= 3 && face.body < .12;
+    const confidence = faces.map(face => {
+        if (face.agreement) return 1.25;
+        const votes = face.votes ?? 0;
+        const evidence = face.model === 'pico' ? clamp((face.score ?? 0) / 18) * clamp(votes / 4) :
+            confirmedPortrait(face) ? .95 : clamp(votes / 6) ** 2 + (face.confirmed ? .18 : 0);
+        const support = (face.paired ? .18 : 0) + (face.body ?? 0) * .3 * Math.min(1, votes / 5);
+        return (evidence + support) * (face.scattered || unsupported(face) ? .12 : 1);
+    });
+    const largest = Math.max(...faces.map((face, i) => face.h * Math.min(1, confidence[i] * 2)));
+    const weights = faces.map((face, i) => {
+        const x = (face.x * size.width - left) / width;
+        const edge = Math.min(x, 1 - x);
+        const half = (face.w * size.width || face.h * size.height) / (2 * width);
+        const coverage = clamp(.5 + edge / (2 * half));
+        const centrality = .2 + .8 * clamp(edge / .28) ** 2;
+        const prominence = .45 + .55 * clamp(face.h / largest) ** 2;
+        const tilt = face.angle && !face.confirmed && !face.agreement && face.votes <= 2 ? .55 : 1;
+        const row = Math.max(0, Math.min(63, Math.floor(face.y * 64)));
+        const col = Math.max(0, Math.min(63, Math.floor(face.x * 64)));
+        const foreground = subject ? image.mask[row * 64 + col] / 255 : 1;
+        return confidence[i] * prominence * centrality * coverage * tilt * (.68 + .32 * foreground);
+    });
     let best = -Infinity, y = image.y;
     const eyes = faces.map(face => face.y - face.h * .07 * Math.cos((face.angle ?? 0) * Math.PI / 180));
     const targets = faces.map((face, i) => {
@@ -54,17 +97,30 @@ export function focusY(image, width, height) {
         const shift = Math.min(spare, face.h * .9) * (face.body ?? 0) * Math.cos((face.angle ?? 0) * Math.PI / 180);
         return eyes[i] + shift;
     });
-    for (const a of targets) for (const b of targets) {
-        const offset = clamp(((a + b) / 2 - band / 2) / (1 - band));
+    const strongest = Math.max(0, ...weights);
+    if (!scene && !light && !subject && (!faces.length || (image.scene && strongest < .1))) return image.y;
+    const offsets = new Set();
+    const add = center => offsets.add(clamp((center - band / 2) / (1 - band)));
+    for (const a of targets) for (const b of targets) add((a + b) / 2);
+    if (light) add(image.lightY);
+    if (subject) add(subject.center);
+    if (scene || subject) for (let i = 0; i <= 128; i++) offsets.add(i / 128);
+    for (const offset of offsets) {
         const center = offset * (1 - band) + band / 2;
-        let score = 0;
+        let score = scene ? .48 * scene[Math.round(offset * 128)] : 0;
+        if (subject) score += (.25 + .62 * (1 - clamp(strongest))) * subjectScore(subject, center, band);
+        if (light) score += (.18 + .85 * (1 - clamp(strongest))) *
+            clamp(1 - Math.abs(center - image.lightY) / Math.max(.09, band * .6));
+        let paired = 0;
         for (const [i, face] of faces.entries()) {
             const distance = Math.abs(eyes[i] - center);
-            const weight = 1 + Math.min(.5, face.h) + Math.min(.35, face.votes / 40) + (face.body ?? 0) * .5 + (face.paired ? .3 : 0);
-            const margin = Math.min(band * .22, face.h * .14);
-            const visible = clamp((band / 2 - distance) / margin);
-            score += weight * visible * (1 - .25 * Math.abs(targets[i] - center) / band);
+            const margin = Math.min(band * .4, face.h * .55);
+            const room = band / 2 - distance;
+            const visible = .6 * clamp(room / margin) + .4 * clamp(room / (margin * .2));
+            if (face.paired && face.votes >= 3 && weights[i] > .2) paired += clamp(room / (band * .08));
+            score += weights[i] * visible * (1 - .5 * Math.abs(targets[i] - center) / band);
         }
+        score += .55 * clamp(paired - 1);
         if (score > best) { best = score; y = offset; }
     }
     return y;
@@ -114,40 +170,87 @@ export function position(element, image, width, height, cover = false) {
     element.style.transform = 'scale(' + image.zoom + ')';
 }
 
-export function readWallpaper(slot) {
-    return transaction(['settings'], 'readonly', store => result(store.get('wallpaper:' + slot)));
+const upgrades = new Map();
+export async function readWallpaper(slot, displayOnly = false) {
+    const key = 'wallpaper:' + slot;
+    const image = await transaction(['settings'], 'readonly', store => result(store.get(key)));
+    if (slot === 'page' || !image?.autoFocus || image.framingVersion === framingVersion) return image;
+    if (displayOnly) {
+        void pulse('wallpaperDemand', { slot, token: crypto.randomUUID() });
+        return { ...image, pendingFraming: true };
+    }
+    if (!upgrades.has(image.id)) {
+        upgrades.set(image.id, upgradeFraming(slot, key, image).finally(() => upgrades.delete(image.id)));
+    }
+    return upgrades.get(image.id);
+}
+
+async function upgradeFraming(slot, key, image) {
+    const analysis = typeof Worker === 'function' ? await detectHeader(image.blob)
+        : await analyzeInWorker(image.blob, new AbortController().signal).catch(() => null);
+    return transaction(['settings'], 'readwrite', async store => {
+        const current = await result(store.get(key));
+        if (current?.id !== image.id || current.framingVersion === framingVersion) return current;
+        await clearWallpapers(store, slot);
+        const fresh = { ...current, faces: analysis?.faces ?? [], scene: analysis?.scene, lightY: analysis?.lightY,
+            mask: analysis?.mask, segmentMs: analysis?.segmentMs, segmentError: analysis?.segmentError, analysis: analysis?.analysis,
+            framingVersion, queueId: crypto.randomUUID(), id: crypto.randomUUID() };
+        store.put(fresh, key);
+        return fresh;
+    });
 }
 
 const dismissedKey = slot => 'wallpaper-api-dismissed:' + slot;
+const pendingKey = slot => 'wallpaper-api-pending:' + slot;
+
+export function readPendingApi(slot) {
+    return transaction(['settings'], 'readonly', store => result(store.get(pendingKey(slot))));
+}
+
+export async function savePendingApi(slot, api, minutes = 0) {
+    if (!slots.includes(slot)) throw Error('Unknown wallpaper');
+    if (api) api = wallpaperApis(api).join('\n');
+    await transaction(['settings'], 'readwrite', store => {
+        if (api) store.put({ api, minutes }, pendingKey(slot));
+        else store.delete(pendingKey(slot));
+    });
+}
 
 export function readWallpaperApiDismissed(slot) {
     return transaction(['settings'], 'readonly', async store =>
         (await result(store.get(dismissedKey(slot)))) === true);
 }
 
-export function dismissWallpaperApi(slot) {
-    return transaction(['settings'], 'readwrite', store => {
-        store.put(true, dismissedKey(slot));
+async function setApiDismissed(slot, dismissed) {
+    if (!slots.includes(slot)) throw Error('Unknown wallpaper');
+    await transaction(['settings'], 'readwrite', store => {
+        if (dismissed) store.put(true, dismissedKey(slot));
+        else store.delete(dismissedKey(slot));
     });
+    await pulse('wallpaperDefaultChanged', { slot, dismissed, token: crypto.randomUUID() });
+}
+
+export function dismissWallpaperApi(slot) {
+    return setApiDismissed(slot, true);
 }
 
 export function restoreWallpaperApiDefault(slot) {
-    return transaction(['settings'], 'readwrite', store => {
-        store.delete(dismissedKey(slot));
-    });
+    return setApiDismissed(slot, false);
 }
 
-async function persistWallpaper(slot, image, expected, dismissed = false) {
+async function persistWallpaper(slot, image, expected, dismissed = false, replace = false) {
     if (!slots.includes(slot)) throw Error('Unknown wallpaper');
     const key = 'wallpaper:' + slot;
     const hash = image?.api ? await fingerprint(image.blob) : null;
     const saved = await transaction(['settings'], 'readwrite', async store => {
         const previous = await result(store.get(key));
         if (expected && previous?.id !== expected) return false;
-        const reset = !image?.api || previous?.api !== image.api || previous.autoFocus !== image.autoFocus;
+        if (!image || replace) store.delete(pendingKey(slot));
+        const reset = !image?.api || previous?.api !== image.api || previous.autoFocus !== image.autoFocus ||
+            (slot !== 'page' && image.autoFocus && previous.framingVersion !== framingVersion);
         if (reset) await clearWallpapers(store, slot);
         const queueId = reset ? crypto.randomUUID() : previous.queueId;
-        if (image) store.put({ ...image, hash, queueId, id: crypto.randomUUID(), updated: Date.now() }, key);
+        if (image) store.put({ ...image, hash, queueId, framingVersion, id: crypto.randomUUID(), updated: Date.now() }, key);
         else store.delete(key);
         if (dismissed) store.put(true, dismissedKey(slot));
         return true;
@@ -157,8 +260,8 @@ async function persistWallpaper(slot, image, expected, dismissed = false) {
     return true;
 }
 
-export function saveWallpaper(slot, image, expected) {
-    return persistWallpaper(slot, image, expected);
+export function saveWallpaper(slot, image, expected, replace = false) {
+    return persistWallpaper(slot, image, expected, false, replace);
 }
 
 export function removeWallpaper(slot) {
@@ -200,8 +303,25 @@ async function download(url, signal, max) {
     return { blob: new Blob(parts, { type: response.headers.get('content-type') || '' }), url: response.url || url };
 }
 
+export function wallpaperApis(value) {
+    const urls = new Set();
+    for (const [index, line] of value.split(/\r\n?|\n/).entries()) {
+        if (!line.trim()) continue;
+        try {
+            const url = new URL(endpoint(line.trim()));
+            url.hash = '';
+            urls.add(url.href);
+        } catch {
+            throw Object.assign(new Error('Expected HTTPS'), { line: index + 1 });
+        }
+    }
+    if (!urls.size) throw new Error('Missing URL');
+    return [...urls];
+}
+
 export async function fetchWallpaper(api, signal) {
-    const first = await download(endpoint(api), signal, limit);
+    const urls = wallpaperApis(api);
+    const first = await download(urls[Math.floor(Math.random() * urls.length)], signal, limit);
     if (!first.blob.type.includes('json') && !first.blob.type.startsWith('text/')) return first.blob;
     if (first.blob.size > 1024 * 1024) throw Error('Unexpected response');
     const text = (await first.blob.text()).trim();

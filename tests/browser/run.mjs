@@ -20,15 +20,15 @@ const server = createServer((req, res) => {
     }
     try {
         const file = req.url.slice(1);
-        if (!/^(?:(?:assets|shared|quotes|bookmarks|personalization(?:\/models)?|settings|history|newtab|developer|icons|vendor|tests\/browser)\/)?[\w-]+\.(?:html|js|css|mjs|png|xml|bin)$/.test(file)) throw Error();
+        if (!/^(?:(?:assets|shared|quotes|bookmarks|personalization(?:\/models)?|settings|history|newtab|developer|icons|vendor|tests\/browser)\/)?[\w.-]+\.(?:html|js|css|mjs|png|xml|bin|onnx|wasm)$/.test(file)) throw Error();
         const type = file.split('.').pop();
-        const mime = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', xml: 'application/xml', bin: 'application/octet-stream' };
+        const mime = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', xml: 'application/xml', bin: 'application/octet-stream', onnx: 'application/octet-stream', wasm: 'application/wasm' };
         let body = readFileSync(file);
         if (['newtab.html', 'newtab/welcome.html', 'settings.html'].includes(file)) {
             body = body.toString().replace('<head>', '<head><script src="/tests/browser/fixture.js"></script>');
         }
-        res.writeHead(200, { 'Content-Type': mime[type] + (type === 'png' ? '' : ';charset=utf-8'),
-            'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" });
+        res.writeHead(200, { 'Content-Type': mime[type] + (['png', 'bin', 'wasm', 'onnx'].includes(type) ? '' : ';charset=utf-8'),
+            'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" });
         res.end(body);
     } catch { res.writeHead(404).end(); }
 });

@@ -1,4 +1,4 @@
-export function textColor(pixels, dim, base) {
+export function textColor(pixels, dim, base, previous) {
     const linear = channel => {
         const value = channel * (100 - dim) / 25500;
         return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
@@ -9,17 +9,25 @@ export function textColor(pixels, dim, base) {
         const channel = offset => linear(pixels[i + offset] * alpha + base * (1 - alpha));
         sum += .2126 * channel(0) + .7152 * channel(1) + .0722 * channel(2);
     }
-    return sum * 4 / pixels.length > Math.sqrt(.0525) - .05 ? 'black' : 'white';
+    const threshold = Math.sqrt(.0525) - .05;
+    const lightness = sum * 4 / pixels.length;
+    if (previous && Math.abs(lightness - threshold) < .018) return previous;
+    return lightness > threshold ? 'black' : 'white';
 }
 
 export function setupContrast(card) {
     const theme = matchMedia('(prefers-color-scheme: dark)');
-    let settings, frame, ctx;
+    let settings, frame, ctx, lastProgress = -1;
     function paint() {
         frame = null;
         if (!settings) return;
         const img = card.querySelector('.wallpaper-layer img');
-        if (!img) return;
+        if (!img) {
+            delete card.dataset.ink;
+            card.classList.remove('ink-transition');
+            return;
+        }
+        card.classList.toggle('ink-transition', !!card.dataset.ink);
         if (!settings.minimalMode && settings.headerInk !== 'auto') {
             card.dataset.ink = settings.headerInk;
             return;
@@ -36,8 +44,11 @@ export function setupContrast(card) {
         ctx.drawImage(img, (box.left - left) / scale, (box.top - top) / scale,
             box.width / scale, box.height / scale, 0, 0, 64, 16);
         const dark = settings.colorMode === 'dark' || (settings.colorMode === 'system' && theme.matches);
-        const ink = textColor(ctx.getImageData(0, 0, 64, 16).data, settings.headerDim, dark ? 42 : 255);
-        card.dataset.ink = settings.headerInk === 'auto' ? ink : settings.headerInk;
+        const moving = settings.minimalMode && lastProgress > 0 && lastProgress < 1;
+        const ink = textColor(ctx.getImageData(0, 0, 64, 16).data, settings.headerDim, dark ? 42 : 255,
+            moving && card.dataset.ink);
+        const nextInk = settings.headerInk === 'auto' ? ink : settings.headerInk;
+        if (card.dataset.ink !== nextInk) card.dataset.ink = nextInk;
         if (settings.minimalMode) card.style.setProperty('--quote-wash', ink === 'black' ? 'white' : 'black');
     }
     const schedule = () => { frame ??= requestAnimationFrame(paint); };
@@ -48,15 +59,17 @@ export function setupContrast(card) {
     content.observe(document.body, { childList: true });
     theme.addEventListener('change', schedule);
     window.addEventListener('resize', schedule);
-    document.addEventListener('scrollend', () => {
-        if (!settings?.minimalMode || scrollY > innerHeight) return;
-        const progress = card.style.getPropertyValue('--collapse');
-        if (progress === '0' || progress === '1') schedule();
-    });
-    return next => {
+    function onTravel(progress) {
+        if (progress === lastProgress) return;
+        if (progress > 0 && progress < 1 && Math.abs(progress - lastProgress) < .04) return;
+        lastProgress = progress;
+        if (settings?.headerInk === 'auto' || progress === 0 || progress === 1) schedule();
+    }
+    function updateContrast(next) {
         settings = next;
         card.style.setProperty('--header-dim', next.headerDim + '%');
-        card.classList.toggle('with-outline', next.headerOutline);
+        card.classList.toggle('with-halo', next.headerOutline);
         schedule();
-    };
+    }
+    return { updateContrast, onTravel };
 }

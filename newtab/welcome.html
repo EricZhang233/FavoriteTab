@@ -6,28 +6,27 @@
     <title>FavoriteTab</title>
     <link rel="icon" href="../assets/icon-32.png">
     <link rel="stylesheet" href="welcome.css">
+    <link rel="stylesheet" href="../shared/home-mode.css">
 </head>
 <body>
     <main>
-        <header><img src="../assets/icon-64.png" width="40" height="40" alt="">FavoriteTab</header>
         <form id="welcome" hidden>
             <div class="welcome-title">
-                <h1 data-en="Make your new tab your own">设置你的新标签页</h1>
-                <label class="language-picker">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
-                    <span class="visually-hidden" data-en="Interface language">界面语言</span>
-                    <select id="welcome-language">
-                        <option value="auto" data-en="Follow browser">跟随浏览器</option>
-                        <option value="zh">中文</option>
-                        <option value="en">English</option>
-                    </select>
-                </label>
+                <header>
+                    <img src="../assets/icon-64.png" width="36" height="36" alt="">
+                    <span>FavoriteTab</span>
+                    <h1 data-en="Make your new tab your own">设置你的新标签页</h1>
+                </header>
             </div>
             <fieldset>
                 <legend data-en="Home mode">主页模式</legend>
                 <label class="mode">
                     <input type="radio" name="mode" id="immersiveMode" required>
-                    <span class="preview cover" aria-hidden="true"></span>
+                    <span class="preview cover" aria-hidden="true">
+                        <span class="cover-photo"></span>
+                        <span class="cover-quote"></span>
+                        <span class="cover-grid"></span>
+                    </span>
                     <strong data-en="Immersive">沉浸模式</strong>
                     <small data-en="Start with your wallpaper and a quote. Scroll down for bookmarks and history.">先看壁纸和一言，下滑查看收藏夹和历史记录。</small>
                 </label>
@@ -39,6 +38,21 @@
                 </label>
             </fieldset>
             <section>
+                <label class="row language-picker">
+                    <strong>语言 / Language</strong>
+                    <select id="welcome-language">
+                        <option value="auto" data-en="Follow browser">跟随浏览器</option>
+                        <option value="zh">中文</option>
+                        <option value="en">English</option>
+                    </select>
+                </label>
+                <div class="row">
+                    <div>
+                        <strong data-en="Personalization">个性化</strong>
+                        <small id="hint-immersive" data-en="Select the gear in the lower left, then Personalization to change your wallpaper and text style.">点击主页左下角的齿轮，进入「个性化」设置壁纸和文字样式。</small>
+                        <small id="hint-efficient" data-en="Select the gear in the upper right, then Personalization to change the header, wallpaper and text style.">点击一言卡片右上角的齿轮，进入「个性化」设置头图、壁纸和文字样式。</small>
+                    </div>
+                </div>
                 <label class="row">
                     <span><strong data-en="Daily quote">一言</strong><small data-en="Show a quote and its source.">在主页显示一句话和出处。</small></span>
                     <input type="checkbox" role="switch" id="quotesEnabled">
@@ -48,17 +62,25 @@
                     <input type="checkbox" role="switch" id="historyEnabled">
                 </label>
             </section>
-            <aside>
-                <strong data-en="Personalization">个性化</strong>
-                <small id="hint-immersive" data-en="Select the gear in the lower left, then Personalization to change your wallpaper and text style.">点击主页左下角的齿轮，进入「个性化」设置壁纸和文字样式。</small>
-                <small id="hint-efficient" data-en="Select the gear in the upper right, then Personalization to change the header, wallpaper and text style.">点击一言卡片右上角的齿轮，进入「个性化」设置头图、壁纸和文字样式。</small>
-            </aside>
             <aside id="search-note" class="search-note">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
-                <div>
-                    <strong data-en="Search, right from your browser">搜索，就交给浏览器吧</strong>
-                    <small data-en="Your browser's address bar is already great for searching and opening sites. FavoriteTab focuses on bookmarks, wallpapers, and quotes, so we skip a duplicate search box and keep your new tab uncluttered.">浏览器自带的地址栏已经很好用，搜索、访问网页都可以直接在这里完成。FavoriteTab 专注于收藏、壁纸与一言，不额外添加重复的搜索框，让新标签页保持清爽。</small>
-                </div>
+                <strong data-en="Search, right from your browser">搜索，就交给浏览器吧</strong>
+                <small><span data-en="Use your browser’s address bar to search or open websites.">浏览器自带的地址栏已经很好用，搜索、访问网页都可以直接在这里完成。</span><br><span data-en="FavoriteTab keeps your new tab uncluttered by leaving out a second search box.">FavoriteTab 专注于收藏、壁纸与一言，不额外添加重复的搜索框，让新标签页保持清爽。</span></small>
+                <svg class="browser-guide" viewBox="0 0 200 112" aria-hidden="true">
+                    <rect x="1" y="1" width="198" height="110" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+                    <path d="M2 21V11Q2 2 11 2H189Q198 2 198 11V21H78V13Q78 7 72 7H16Q10 7 10 13V21Z" fill="var(--line)"/>
+                    <path d="M20 14h30m15-2 4 4m0-4-4 4m24-5v6m-3-3h6m70-1h5m12-3h-6v6h6zm9 0 5 5m0-5-5 5M17 32l-5 5 5 5m-5-5h10M2 54h196" stroke="currentColor" opacity=".55"/>
+                    <rect x="30" y="26" width="141" height="22" rx="11" fill="currentColor" fill-opacity=".09" stroke="currentColor" stroke-width="2"/>
+                    <circle cx="43" cy="36" r="4" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="m46 39 3 3m7-10v10" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M63 37h59" opacity=".45" stroke="currentColor" stroke-width="3"/>
+                    <path d="M183 37h.1m4 0h.1m4 0h.1" stroke="var(--muted)" stroke-width="2"/>
+                    <g fill="var(--line)">
+                        <rect x="14" y="65" width="172" height="15" rx="4"/>
+                        <rect x="14" y="87" width="52" height="12" rx="3"/>
+                        <rect x="74" y="87" width="52" height="12" rx="3"/>
+                        <rect x="134" y="87" width="52" height="12" rx="3"/>
+                    </g>
+                </svg>
             </aside>
             <p role="alert" hidden data-en="Could not save your preferences. Please try again.">未能保存设置，请重试。</p>
             <footer>

@@ -46,12 +46,13 @@ export function readBackup(text) {
 export async function restoreSettings(plan, revision) {
     const { sync } = chrome.storage;
     return navigator.locks.request('quoteQueue', async () => {
-        const old = await sync.get({ [syncKey]: false });
-        await sync.set(plan.sync);
+        const updateSync = Object.hasOwn(plan.sync, syncKey);
+        const old = updateSync && await sync.get({ [syncKey]: false });
+        if (updateSync) await sync.set(plan.sync);
         try {
             await writeSettings(plan.local, revision);
         } catch (error) {
-            await sync.set(old);
+            if (updateSync) await sync.set(old);
             throw error;
         }
     });

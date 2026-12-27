@@ -74,7 +74,7 @@ div.entry-name > * { max-width: 100%; }
 #mode-note { font-size: 13px; }
 #quote-preview button:disabled { opacity: .45; cursor: default; }
 
-.poetry { max-height: min(50vh, 420px); overflow-y: auto; scrollbar-width: thin; }
+.poetry { max-height: min(50vh, 420px); overflow-y: auto; }
 .poetry > div { padding: 10px 6px; }
 .poetry label:not(.poetry-parent) { padding-inline-start: 16px; }
 .poetry input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

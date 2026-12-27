@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "__MSG_extensionName__",
     "version": "1.2.2",
-    "author": "EricZhang",
+    "author": "EricSoft",
     "description": "__MSG_extensionDescription__",
     "default_locale": "zh_CN",
     "permissions": [
@@ -10,9 +10,13 @@
         "favicon",
         "history",
         "alarms",
+        "offscreen",
         "storage"
     ],
     "host_permissions": ["<all_urls>"],
+    "content_security_policy": {
+        "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+    },
     "action": {
         "default_title": "__MSG_openHomepage__"
     },

@@ -10,15 +10,22 @@
 .about-support svg { flex: none; }
 .about-support svg:last-child { margin-left: auto; width: 15px; height: 15px; }
 .about-support { display: grid; grid-template-columns: 1fr 1fr; }
+.about-support > a + a { border-inline-start: 1px solid var(--line); }
 .about-support strong { font-weight: 600; }
+.about-support a > div { min-width: 0; overflow-wrap: anywhere; }
 #page-about small, #page-about footer { display: block; font-size: 12px; opacity: .74; margin-top: 3px; }
 #page-about footer { text-align: center; }
+#page-about :is(.about-brand small, footer) { white-space: nowrap; }
+#page-about :is(.about-brand, footer) a { display: inline; color: inherit; text-decoration: none; }
+#page-about :is(.about-brand, footer) a:is(:hover, :focus-visible) { text-decoration: underline; }
 #page-about dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; margin: 16px var(--pad); align-items: baseline; font-size: 13px; }
 #page-about dd { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.about-tag, #page-about dd span { border: 1px solid var(--line); padding: 2px 8px; border-radius: 5px; background: light-dark(#00000004,#ffffff08); font-size: 12px; }
+.about-tag, #page-about dd :is(span, a) { border: 1px solid var(--line); padding: 2px 8px; border-radius: 5px; background: light-dark(#00000004,#ffffff08); font-size: 12px; }
+#page-about dd a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+#page-about dd a:is(:hover, :focus-visible) { background: var(--line); }
 @container (max-width: 520px) {
     .about-support { grid-template-columns: 1fr; }
-    .about-support > a + a { border-top: 1px solid var(--line); }
+    .about-support > a + a { border-inline-start: 0; border-top: 1px solid var(--line); }
     .about-brand { gap: 12px; }
     .about-brand img { width: 38px; height: 38px; }
     .about-store { padding-inline: 12px; }

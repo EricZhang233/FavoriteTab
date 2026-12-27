@@ -10,7 +10,7 @@ export function glide(t, speed) {
     return smooth + slope * t * (1 - t) ** 4;
 }
 
-export function setupMinimalScroll(card, setScrollStart) {
+export function setupMinimalScroll(card, setScrollStart, onTravel) {
     const body = document.body;
     const down = card.querySelector('#show-collections');
     let hint;
@@ -40,7 +40,8 @@ export function setupMinimalScroll(card, setScrollStart) {
             window.scrollTo({ top: y, behavior: 'instant' });
             y = scrollY;
             motion.last = y;
-            if (t < 1) frame = requestAnimationFrame(draw);
+            const remaining = Math.abs(motion.from + motion.distance - y);
+            if (t < 1 && remaining > .5) frame = requestAnimationFrame(draw);
             else motion = null;
         }
         if (!motion && y >= end - .5) expanded = true;
@@ -55,6 +56,7 @@ export function setupMinimalScroll(card, setScrollStart) {
         card.style.setProperty('--travel', travel + 'px');
         card.classList.toggle('cover-docked', travel >= end);
         card.classList.toggle('gear-right', progress >= .5);
+        onTravel(progress);
     }
     function measure() {
         if (!active) return;

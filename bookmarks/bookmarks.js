@@ -1,4 +1,5 @@
-import { loadIcon } from '../icons/icons.js';
+import { loadIcon, iconSize } from '../icons/icons.js';
+import { bookmarkMessages } from '../shared/messages.js';
 
 export function visibleRoots(tree) {
     const roots = tree[0]?.children ?? [];
@@ -19,7 +20,7 @@ function renderTiles(container, nodes, settings, required, open) {
         tile.draggable = true;
         tile.className = 'bookmark-tile';
         const label = document.createElement('span');
-        label.textContent = tile.title = node.title || (settings.userLang === 'zh' ? '未命名' : 'Untitled');
+        label.textContent = tile.title = node.title || bookmarkMessages[settings.userLang].unnamed;
         if (folder) {
             tile.classList.add('folder');
             tile.setAttribute('aria-expanded', 'false');
@@ -57,7 +58,6 @@ export function folderPath(nodes, id) {
     return [];
 }
 
-// Zero-based depth. Beyond level five the increments decay without a cutoff.
 export function shadeMix(depth) {
     const extra = Math.max(0, depth - 4);
     return 100 * extra / (extra + 12);
@@ -71,6 +71,14 @@ export function createGrid(grid) {
     const cssSize = parseFloat(getComputedStyle(grid).getPropertyValue('--icon-size'));
     let required = cssSize * devicePixelRatio;
 
+    function warmIcons() {
+        chrome.runtime.sendMessage({ type: 'warmIcons', size: iconSize(required, 1) })
+            .catch(error => console.warn('Bookmark icon warmup', error.name));
+    }
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'session' && changes.iconCacheResume) warmIcons();
+    });
+
     function watchDensity() {
         const media = matchMedia('(resolution: ' + devicePixelRatio + 'dppx)');
         media.addEventListener('change', () => {
@@ -80,12 +88,12 @@ export function createGrid(grid) {
             required = next;
             for (const previous of grid.querySelectorAll('a.bookmark-tile img')) {
                 const url = new URL(previous.parentElement.href);
-                // Detached images cannot overwrite a newer request when a fallback completes.
                 const image = previous.cloneNode(false);
                 image.removeAttribute('src');
                 previous.replaceWith(image);
                 loadIcon(image, url, { required });
             }
+            warmIcons();
         }, { once: true });
     }
     watchDensity();
@@ -101,7 +109,6 @@ export function createGrid(grid) {
             panel.style.setProperty('--tip-x', center + 'px');
         }
     }
-    // Height changes during folder animation do not affect the column count.
     let lastWidth;
     new ResizeObserver(([entry]) => {
         if (lastWidth === entry.contentRect.width) return;
@@ -121,7 +128,6 @@ export function createGrid(grid) {
         complete?.();
     }
 
-    // Animate the space reserved in the grid without stretching the icons or text.
     function animatePanel(panel, closing, previousHeight = 0) {
         const height = panel.offsetHeight;
         if (reduced.matches || !height) return;
@@ -189,7 +195,7 @@ export function createGrid(grid) {
         tile.setAttribute('aria-controls', panel.id);
         renderTiles(panel, node.children ?? [], settings, required, child => open(panel, child, depth + 1));
         if (!panel.childElementCount) {
-            panel.textContent = settings.userLang === 'zh' ? '空文件夹' : 'Empty folder';
+            panel.textContent = bookmarkMessages[settings.userLang].empty;
         }
         container.append(panel);
         levels.push({ container, tile, panel, node });
@@ -216,6 +222,7 @@ export function createGrid(grid) {
         const path = folderPath(nodes, state.id);
         collapse(0);
         renderTiles(grid, nodes, settings, required, node => open(grid, node, 0));
+        warmIcons();
         path.forEach((node, depth) => open(levels.at(-1)?.panel ?? grid, node, depth, false));
         align();
         if (focus) grid.querySelector('[data-id="' + CSS.escape(focus) + '"]')?.focus({ preventScroll: true });

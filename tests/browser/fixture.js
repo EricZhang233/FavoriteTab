@@ -1,4 +1,3 @@
-// Only served to loopback test frames. No browser data is accessed.
 if (location.hostname === '127.0.0.1') {
     const event = () => {
         const listeners = new Set();

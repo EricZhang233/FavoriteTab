@@ -1,6 +1,8 @@
-import { report, tr } from '../shared/actions.js';
+import { report } from '../shared/actions.js';
 import { dateWithWeekday } from '../shared/clock.js';
 import { saveSetting } from '../shared/settings.js';
+import { historyMessages } from '../shared/messages.js';
+import { pageTasks } from '../shared/page-tasks.js';
 
 const hour = 60 * 60 * 1000;
 
@@ -8,7 +10,7 @@ const mergeInterval = 5 * 60 * 1000;
 const visitKey = row => row.lastVisitTime + ':' + row.url;
 
 export function groupHistory(items, now, language, adjacent = new Map()) {
-    const zh = language === 'zh';
+    const copy = historyMessages[language] ?? historyMessages.en;
     const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'short' });
     const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
     const today = new Date(now);
@@ -21,7 +23,6 @@ export function groupHistory(items, now, language, adjacent = new Map()) {
         if (!Number.isFinite(time) || !URL.canParse(item.url)) continue;
         const url = new URL(item.url);
         if (!['http:', 'https:', 'file:'].includes(url.protocol)) continue;
-        // Keep the nearest visit, including suppressed ones, across page boundaries.
         const key = item.url.split('?', 1)[0];
         const newer = adjacent.get(key);
         adjacent.set(key, time);
@@ -29,11 +30,11 @@ export function groupHistory(items, now, language, adjacent = new Map()) {
             new Date(newer).toDateString() === new Date(time).toDateString()) continue;
         let label;
         if (time >= now - hour) {
-            label = zh ? '最近' : 'Recent';
+            label = copy.recent;
         } else {
             label = dateWithWeekday(time, date, weekday);
-            if (time >= today) label = (zh ? '今天 - ' : 'Today - ') + label;
-            else if (time >= yesterday) label = (zh ? '昨天 - ' : 'Yesterday - ') + label;
+            if (time >= today) label = copy.today + ' - ' + label;
+            else if (time >= yesterday) label = copy.yesterday + ' - ' + label;
         }
         if (!groups.has(label)) groups.set(label, []);
         groups.get(label).push(item);
@@ -68,20 +69,15 @@ function historyRow(item, time, newTab) {
     return link;
 }
 
-// search returns only one result per URL. Expand visits within this window only.
 async function windowVisits(api, pages, start, end, signal) {
     const urls = [...new Map(pages.map(page => [page.url, page])).values()];
     const rows = [];
-    async function worker() {
-        while (urls.length && !signal.aborted) {
-            const { url, title } = urls.pop();
-            if (!url) continue;
-            for (const { visitTime } of await api.getVisits({ url })) {
-                if (visitTime >= start && visitTime < end) rows.push({ url, title, lastVisitTime: visitTime });
-            }
+    await pageTasks('history', urls, async ({ url, title }) => {
+        if (!url) return;
+        for (const { visitTime } of await api.getVisits({ url })) {
+            if (visitTime >= start && visitTime < end) rows.push({ url, title, lastVisitTime: visitTime });
         }
-    }
-    await Promise.all(Array.from({ length: Math.min(6, urls.length) }, worker));
+    }, signal);
     return rows.sort((a, b) => b.lastVisitTime - a.lastVisitTime);
 }
 
@@ -102,6 +98,13 @@ export function historyPages(api, until = Date.now() + 1) {
                     continue;
                 }
                 buffer = await windowVisits(api, pages, start, end, controller.signal);
+                if (buffer.length > Math.max(1024, size * 2) && span > 1) {
+                    const cut = buffer[1023].lastVisitTime;
+                    buffer = buffer.filter(row => row.lastVisitTime >= cut);
+                    end = cut;
+                    span = Math.max(1, Math.ceil(span / 2));
+                    continue;
+                }
                 end = start;
                 if (pages.length < size / 2) span *= pages.length ? 2 : 8;
             }
@@ -113,8 +116,6 @@ export function historyPages(api, until = Date.now() + 1) {
     };
 }
 
-// The grid uses 4px tracks. Reserve 52px for heading/padding, 16px below
-// each card and 32px per visit. A growing date group stays in its column.
 export function placeGroups(cards, columns) {
     const ends = Array(columns).fill(0);
     for (const card of cards) {
@@ -177,12 +178,11 @@ export function createHistory() {
     let time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
     function labels() {
-        const zh = settings.userLang === 'zh';
-        title.textContent = zh ? '历史记录' : 'History';
+        const copy = historyMessages[settings.userLang];
+        title.textContent = copy.title;
         more.hidden = pages.done && !failed;
         more.disabled = busy;
-        more.textContent = failed ? (zh ? '读取失败，点击重试' : 'Retry loading history') :
-            busy ? (zh ? '正在加载…' : 'Loading…') : (zh ? '加载更多' : 'Load more');
+        more.textContent = failed ? copy.retry : busy ? copy.loading : copy.more;
     }
 
     function append(rows) {
@@ -202,7 +202,7 @@ export function createHistory() {
             card.entries.push(...entries);
         }
         layout();
-        if (!cards.size && pages.done) grid.textContent = settings.userLang === 'zh' ? '暂无历史记录' : 'No history';
+        if (!cards.size && pages.done) grid.textContent = historyMessages[settings.userLang].empty;
     }
 
     function rebuild() {
@@ -245,7 +245,6 @@ export function createHistory() {
             if (request === revision) {
                 busy = false;
                 labels();
-                // Another batch may still be needed to fill a shorter column.
                 requestAnimationFrame(fill);
             }
         }
@@ -339,19 +338,19 @@ export function createHistory() {
         try {
             await saveSetting('showHistory', grid.hidden);
         } catch (error) {
-            report(error, tr('设置保存失败', 'Could not save settings'));
+            report(error, historyMessages[document.documentElement.lang.startsWith('zh') ? 'zh' : 'en'].saveError);
         } finally {
             toggle.disabled = false;
         }
     };
     return next => {
-        title.textContent = next.userLang === 'zh' ? '历史记录' : 'History';
+        const copy = historyMessages[next.userLang];
+        title.textContent = copy.title;
         section.hidden = next.historyEnabled === false;
         toggle.disabled = section.hidden;
         grid.hidden = next.showHistory === false;
         toggle.ariaPressed = String(grid.hidden);
-        toggle.ariaLabel = next.userLang === 'zh' ? '隐藏历史记录' : 'Hide history';
-        toggle.title = grid.hidden ? (next.userLang === 'zh' ? '显示历史记录' : 'Show history') : toggle.ariaLabel;
+        toggle.ariaLabel = toggle.title = grid.hidden ? copy.show : copy.hide;
         if (section.hidden || grid.hidden) {
             revision++;
             clearTimeout(timer);

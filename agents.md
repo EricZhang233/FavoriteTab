@@ -10,6 +10,7 @@
 
 - 第 2、5、9、11、13 项按母法执行。
 - 第 15 项按 `releasenoteguide.md` 执行。仓库根目录的 `.releasenote.md` 用于发布，关于页不展示更新日志。
+- 每次编写 `.releasenote.md` 时，在所有分类之后保留固定页脚，不归入「发布流程」或其他分类。用水平分隔线隔开正文，用 `<p align="center">` 将徽章和提示一起居中。沿用 README 的商店链接，使用微软官方简体中文 Edge Add-ons 徽章 `https://raw.githubusercontent.com/EricZhang233/FavoriteTab/main/.github/readme_res/edge-addons-zh-cn.png`，设置 `height="56"` 并保持原始比例。链接后紧接 `<br>`，下一行写 `<sub>受微软商店审核进度影响，商店版本可能晚于 GitHub 正式版发布。</sub>`，中间不留空行。
 - 第 18 项按 `github-workflows.md` 的预发布自动转正规则执行。
 
 ### 扩展开发

@@ -1,3 +1,5 @@
+import { updateText as strings } from '../shared/messages.js';
+
 export function compareVersions(local, remote) {
     const parts = value => {
         if (!/^\d+(?:\.\d+){0,3}$/.test(value)) throw Error('Invalid version');
@@ -15,11 +17,11 @@ export function setupAbout(get, version, tr) {
     const store = get('about-store-link');
     const id = store.pathname.split('/').pop();
     const button = get('check-update');
-    let status = () => tr('尚未检查更新', 'Not checked yet');
+    let status = () => tr(...strings.ready);
     const render = () => { get('update-state').textContent = status(); };
     button.onclick = async () => {
         button.disabled = true;
-        status = () => tr('正在检查…', 'Checking…');
+        status = () => tr(...strings.busy);
         render();
         try {
             const response = await fetch(store.origin + '/addons/getproductdetailsbycrxid/' + id, {
@@ -29,11 +31,9 @@ export function setupAbout(get, version, tr) {
             const data = await response.json();
             if (data.crxId !== id || typeof data.version !== 'string') throw Error('Invalid listing');
             const diff = compareVersions(version, data.version);
-            status = () => (diff < 0 ? tr('发现新版本', 'Update available') :
-                diff > 0 ? tr('本地版本高于商店版本', 'Local version ahead of store') :
-                    tr('已是最新版本', 'Up to date')) + ' · v' + data.version;
+            status = () => tr(...(diff < 0 ? strings.available : diff > 0 ? strings.ahead : strings.latest)) + ' · v' + data.version;
         } catch {
-            status = () => tr('检查失败，请前往商店查看', 'Check failed. Visit the store.');
+            status = () => tr(...strings.failed);
         } finally {
             button.disabled = false;
             render();

@@ -67,7 +67,8 @@ export async function loadQuote(signal, config, accept, onEmpty) {
     function request() {
         chrome.runtime.sendMessage({ type: 'refillQuotes' }).catch(() => {});
     }
-    let requested = false;
+    let requested = false, timer;
+    const deadline = Date.now() + 30000;
     try {
         while (!signal.aborted) {
             const ready = new Promise(resolve => { wake = resolve; });
@@ -83,10 +84,14 @@ export async function loadQuote(signal, config, accept, onEmpty) {
                 request();
             }
             requested = true;
+            if (Date.now() >= deadline) return null;
+            timer = setTimeout(() => { request(); notify(); }, Math.min(5000, deadline - Date.now()));
             await ready;
+            clearTimeout(timer);
         }
         return null;
     } finally {
+        clearTimeout(timer);
         chrome.storage.onChanged.removeListener(changed);
         signal.removeEventListener('abort', notify);
         globalThis.removeEventListener?.('online', request);

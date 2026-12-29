@@ -2,6 +2,8 @@ import { eligibleSources, updateHealth, refillDelay } from '../quotes/source-hea
 import { recentTexts } from '../quotes/quote-recent.js';
 import { readSettings, pulse } from '../shared/database.js';
 import { clearIconCache } from '../icons/icon-cache.js';
+import { backgroundPool, connectTasks } from './task-pool.js';
+import { handleIconRequest, warmBookmarks } from '../icons/icon-jobs.js';
 import { fitsBackground } from '../quotes/quote-layout.js';
 import { localDefaults, withPresets } from '../shared/settings.js';
 import { produceQuote } from '../quotes/hitokoto.js';
@@ -13,7 +15,6 @@ const startedAt = Date.now();
 let active, demand = 0;
 let writes = Promise.resolve();
 
-// Keep a bounded session log. Never log response bodies, URLs or credentials.
 function record(state, id, started) {
     if (!chrome.storage.session) return;
     const time = Date.now();
@@ -49,7 +50,6 @@ async function fill(signal) {
         fitsBackground(item.text, config.quoteLayout));
     const queue = quoteQueue(items, signal, config.quoteRevision);
     const onlineSources = items.some(item => item.type !== 'custom');
-    // A one-shot wakeup resumes work if the browser suspends this worker.
     if (onlineSources) await chrome.alarms.create(alarm, { delayInMinutes: 1 });
     else await chrome.alarms.clear(alarm);
     const { quoteStats } = await chrome.storage.session.get('quoteStats');
@@ -69,10 +69,10 @@ async function fill(signal) {
         const started = Date.now();
         const recent = await recentTexts();
         const available = eligibleSources(candidates, stats, recent, navigator.onLine);
-        const entry = await produceQuote(signal, {
+        const entry = await backgroundPool.submit('quotes', () => produceQuote(signal, {
             ...config, quoteItems: available,
             onAttempt: (id, ok, ms) => updateHealth(stats, id, ok, ms),
-        });
+        }), { signal, failed: entry => !entry }).promise;
         if (signal.aborted) return;
         if (!entry) {
             await persist();
@@ -154,6 +154,7 @@ async function refill(reset = false, renew = false) {
 }
 
 const wallpaperRefill = startWallpaperRefill(pause);
+chrome.runtime.onConnect?.addListener(connectTasks);
 chrome.action.onClicked.addListener(tab => {
     const path = chrome.runtime.getManifest().chrome_url_overrides.newtab;
     chrome.tabs.create({ windowId: tab.windowId, url: chrome.runtime.getURL(path), active: true })
@@ -165,8 +166,15 @@ chrome.windows.onRemoved.addListener(() => refill());
 chrome.runtime.onStartup.addListener(() => refill());
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type === 'workerState') {
-        respond({ startedAt, now: Date.now(), active: !!active, demand, windowCheck, alarm, online: navigator.onLine, deadlines: { ...deadlines } });
+        respond({ startedAt, now: Date.now(), active: !!active, demand, windowCheck, alarm, online: navigator.onLine, deadlines: { ...deadlines }, pool: backgroundPool.state() });
         return;
+    }
+    if (message?.type === 'siteIcon' || message?.type === 'warmIcons') {
+        handleIconRequest(message).then(respond, error => {
+            console.warn('Icon task failed', error.name);
+            respond(null);
+        });
+        return true;
     }
     if (message?.type === 'resetCache' && ['queue', 'icons', 'wallpapers'].includes(message.key)) {
         const { key } = message;
@@ -187,6 +195,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }
 });
 chrome.alarms.onAlarm.addListener(event => {
+    if (event.name === 'icon-refresh') void warmBookmarks().catch(error => console.warn('Icon refresh', error.name));
     if (event.name !== alarm) return;
     refill(false, true);
 });

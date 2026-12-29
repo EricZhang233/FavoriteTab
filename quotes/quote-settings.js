@@ -1,4 +1,5 @@
 import { loadIcon } from '../icons/icons.js';
+import { sourceText as strings } from '../shared/messages.js';
 import { openFilters } from './quote-filters.js';
 import { customEndpoint, presets, sourceHome, requestQuote } from './hitokoto.js';
 import { saveSetting } from '../shared/settings.js';
@@ -37,7 +38,7 @@ async function save(next) {
         await saveSetting('quoteItems', next, revision);
         return true;
     } catch {
-        feedback.textContent = tr('保存失败，请重试。', 'Could not save. Try again.');
+        feedback.textContent = tr(...strings.save);
         return false;
     }
 }
@@ -120,15 +121,15 @@ function entry(item) {
     row.append(label);
     if (item.type === 'builtin' && ['hitokoto', 'jinrishici', 'quotable'].includes(item.id)) {
         const title = caption.textContent;
-        row.append(action('settings', title + tr(' 设置', ' settings'), () => {
+        row.append(action('settings', title + tr(...strings.settings), () => {
             openFilters(item, title, zh, filters => save(items.map(other =>
                 other.id === item.id ? { ...other, filters } : other)));
         }));
     }
     if (item.type !== 'builtin') {
-        row.append(action('edit', tr('编辑', 'Edit'), () => edit(item)));
-        row.append(action('remove', tr('删除', 'Remove'), async () => {
-            if (!confirm(tr('删除这条一言或接口？', 'Remove this quote or API?'))) return;
+        row.append(action('edit', tr(...strings.edit), () => edit(item)));
+        row.append(action('remove', tr(...strings.remove), async () => {
+            if (!confirm(tr(...strings.confirm))) return;
             if (await save(items.filter(other => other.id !== item.id)) && draft?.id === item.id) edit(null);
         }));
     }
@@ -144,7 +145,7 @@ export function renderQuoteSettings(settings) {
     zh = settings.userLang === 'zh';
     get('quote-list').replaceChildren(...items.map(entry));
     feedback.textContent = items.some(item => item.enabled) ? '' :
-        tr('请至少启用一项。', 'Enable at least one entry.');
+        tr(...strings.enable);
 }
 
 get('apiOption').onclick = () => edit({ type: 'api' });
@@ -162,22 +163,22 @@ form.onsubmit = async event => {
         if (item.type === 'api') {
             const url = customEndpoint(address.value.trim());
             if (!url) {
-                feedback.textContent = tr('请填写不含账号密码的 HTTPS 地址。', 'Enter an HTTPS URL without credentials.');
+                feedback.textContent = tr(...strings.endpoint);
                 return;
             }
             const home = homepage.value.trim();
             if (home && !sourceHome(home)) {
-                feedback.textContent = tr('请填写不含账号密码的 HTTP 或 HTTPS 主页地址。', 'Enter an HTTP or HTTPS homepage without credentials.');
+                feedback.textContent = tr(...strings.home);
                 return;
             }
             if (items.some(other => other.id !== item.id && other.url === url.href)) {
-                feedback.textContent = tr('此接口已添加。', 'This API is already listed.');
+                feedback.textContent = tr(...strings.duplicate);
                 return;
             }
             details = { url: url.href, title: sourceTitle.value.trim(), home: sourceHome(home)?.href ?? '' };
         } else {
             if (!text.value.trim()) {
-                feedback.textContent = tr('请输入正文。', 'Enter a quote.');
+                feedback.textContent = tr(...strings.missing);
                 return;
             }
             details = { text: text.value.trim(), author: author.value.trim() };
@@ -187,7 +188,7 @@ form.onsubmit = async event => {
             : [...items, { ...details, type: item.type, id: crypto.randomUUID(), enabled: true }];
         if (await save(next)) edit(null);
     } catch {
-        feedback.textContent = tr('保存失败，请重试。', 'Failed to save. Please try again.');
+        feedback.textContent = tr(...strings.save);
     } finally {
         submit.disabled = false;
     }
@@ -198,18 +199,18 @@ get('test-api').onclick = async event => {
     const button = event.currentTarget;
     const endpoint = customEndpoint(address.value.trim());
     if (!endpoint) {
-        output.textContent = tr('请输入有效的 HTTPS 地址。', 'Enter a valid HTTPS address.');
+        output.textContent = tr(...strings.invalid);
         return;
     }
     const item = draft;
     button.disabled = true;
-    output.textContent = tr('正在测试…', 'Testing…');
+    output.textContent = tr(...strings.testing);
     try {
         const start = performance.now();
         const result = await requestQuote(new AbortController().signal, { type: 'api', url: endpoint.href });
         if (item !== draft || endpoint.href !== customEndpoint(address.value.trim())?.href) return;
         output.textContent = result ? [result.text, result.source, Math.round(performance.now() - start) + ' ms'].filter(Boolean).join('\n') :
-            tr('请求失败或未识别到句子。', 'Request failed or no quote found.');
+            tr(...strings.failed);
     } finally { button.disabled = false; }
 };
 address.oninput = () => { get('api-preview').textContent = ''; };

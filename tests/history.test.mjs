@@ -176,6 +176,14 @@ test('pagination preserves repeated visits across dates and tied timestamps beyo
     assert.deepEqual(loaded.map(v => v.lastVisitTime), visits.map(v => v.lastVisitTime));
 });
 
+test('dense single URL history reopens bounded windows without losing tied visits', async () => {
+    const visits = Array.from({ length: 9000 }, (_, index) => ({ visitTime: 5000 - Math.floor(index / 3) }));
+    const pages = historyPages({ search: async () => [{ url: 'https://example.org/' }], getVisits: async () => visits }, 5001);
+    const rows = [];
+    while (!pages.done) rows.push(...await pages.next(50));
+    assert.deepEqual(rows.map(row => row.lastVisitTime), visits.map(row => row.visitTime));
+});
+
 test('interleaved visits merge by URL within five minutes, including across pages', () => {
     const now = new Date(2026, 11, 25, 15, 30).getTime();
     const minute = 60000;

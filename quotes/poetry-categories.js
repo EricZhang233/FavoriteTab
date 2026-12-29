@@ -1,4 +1,3 @@
-// Snapshot of https://v1.jinrishici.com/ (the "all" option is localized separately).
 export const poetryCategories = [
     ['抒情', 'shuqing'],
     ['四季', 'siji'],

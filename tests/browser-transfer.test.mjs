@@ -65,8 +65,8 @@ test('ZIP stored and compressed entries enforce size and integrity checks', asyn
 });
 
 function setup() {
-    const saved = { id: '4', title: 'Old', url: 'https://example.org/' };
-    const folder = { id: '3', title: 'Dev', children: [saved] };
+    const saved = { id: '4', parentId: '3', title: 'Old', url: 'https://example.org/' };
+    const folder = { id: '3', parentId: '1', title: 'Dev', children: [saved] };
     const bar = { id: '1', title: 'Bar', folderType: 'bookmarks-bar', children: [folder] };
     const other = { id: '2', title: 'Other', folderType: 'other', children: [] };
     const archive = { items: [{ kind: 'bookmarks-bar', title: '收藏夹栏', children: [
@@ -75,14 +75,20 @@ function setup() {
     const groups = bookmarkPlan(structuredClone([{ children: [other, bar] }]), archive);
     const created = [];
     const api = {
-        getSubTree: async () => [structuredClone(bar)],
+        getSubTree: async id => [structuredClone([bar, ...bar.children, ...folder.children, ...created].find(node => node.id === id))],
         async create(row) {
             const node = { ...row, id: String(5 + created.length) };
             created.push(node);
-            if (row.parentId === bar.id) bar.children.push(node);
+            if (!row.url) node.children = [];
+            [bar, folder, ...created].find(item => item.id === row.parentId).children.push(node);
             return node;
         },
-        async removeTree(id) { bar.children = bar.children.filter(node => node.id !== id); }
+        async remove(id) {
+            if (id === folder.id && folder.children.length) throw Error('not empty');
+            folder.children = folder.children.filter(node => node.id !== id);
+            bar.children = bar.children.filter(node => node.id !== id);
+            for (const node of created) if (node.children) node.children = node.children.filter(child => child.id !== id);
+        }
     };
     return { bar, groups, api, created };
 }
@@ -112,7 +118,27 @@ test('a failed write or concurrent edit prevents removal of original bookmark fo
             bar.children[0].children[0].title = 'Changed';
         }), fail ? /write/ : /changed/);
         assert.equal(bar.children[0].id, '3');
+        assert.equal(bar.children.length, 1);
     }
+});
+
+test('a partially written import rolls back only its own unchanged entries', async () => {
+    const { bar, groups, api } = setup();
+    const create = api.create;
+    api.create = row => row.title === 'B' ? Promise.reject(Error('write')) : create(row);
+    await assert.rejects(importBookmarks(api, bookmarkStats(groups, true), () => {}), { rolledBack: 2 });
+    assert.deepEqual(bar.children.map(item => item.id), ['3']);
+});
+
+test('an addition during replacement survives the final empty-folder check', async () => {
+    const { bar, groups, api } = setup();
+    const remove = api.remove;
+    api.remove = async id => {
+        await remove(id);
+        if (id === '4') bar.children[0].children.push({ id: 'new' });
+    };
+    await assert.rejects(importBookmarks(api, bookmarkStats(groups, true), () => {}), /changed/);
+    assert.equal(bar.children[0].children[0].id, 'new');
 });
 
 test('HTML exports escaped titles, query strings and toolbar marker', () => {

@@ -3,18 +3,21 @@ let active = 0, timer;
 
 navigator.serviceWorker.addEventListener('message', event => {
     const port = event.ports[0];
-    if (!port || event.data?.type !== 'portrait' || !(event.data.blob instanceof Blob)) return;
+    const type = event.data?.type;
+    if (!port || !(type === 'portrait' && event.data.blob instanceof Blob || type === 'siteIcon' && typeof event.data.key === 'string')) return;
     clearTimeout(timer);
     active++;
-    const worker = idle.pop() ?? new Worker('./face-worker.js', { type: 'module' });
+    let worker;
     let done = false;
     function finish(data) {
         if (done) return;
         done = true;
         clearTimeout(limit);
-        worker.onmessage = worker.onerror = null;
-        if (data) idle.push(worker);
-        else worker.terminate();
+        if (worker) {
+            worker.onmessage = worker.onerror = null;
+            if (data) idle.push(worker);
+            else worker.terminate();
+        }
         port.postMessage(data);
         port.close();
         if (!--active) timer = setTimeout(() => {
@@ -24,7 +27,10 @@ navigator.serviceWorker.addEventListener('message', event => {
     }
     const limit = setTimeout(() => finish(null), 20000);
     port.onmessage = () => finish(null);
-    worker.onmessage = event => finish(event.data);
-    worker.onerror = () => finish(null);
-    worker.postMessage(event.data.blob);
+    try {
+        worker = idle.pop() ?? new Worker(new URL('../background/compute-worker.js', import.meta.url), { type: 'module' });
+        worker.onmessage = event => finish(event.data);
+        worker.onerror = () => finish(null);
+        worker.postMessage(event.data);
+    } catch { finish(null); }
 });

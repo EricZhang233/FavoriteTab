@@ -276,6 +276,8 @@ test('wallpapers persist separately and obsolete requests cannot replace or revi
     assert.equal(await readWallpaper('minimal'), undefined);
     assert.equal((await readWallpaper('header')).hydrogen, true);
     const old = await readWallpaper('header');
+    assert.equal(await saveWallpaper('header', { blob }, null), false);
+    assert.equal(await removeWallpaper('header', 'stale'), false);
     assert.equal(await old.blob.text(), 'test');
     await saveWallpaper('header', { blob, hydrogen: false });
     assert.equal(await saveWallpaper('header', old, old.id), false);

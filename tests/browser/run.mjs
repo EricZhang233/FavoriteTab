@@ -20,7 +20,7 @@ const server = createServer((req, res) => {
     }
     try {
         const file = req.url.slice(1);
-        if (!/^(?:(?:assets|shared|quotes|bookmarks|personalization(?:\/models)?|settings|history|newtab|developer|icons|vendor|tests\/browser)\/)?[\w.-]+\.(?:html|js|css|mjs|png|xml|bin|onnx|wasm)$/.test(file)) throw Error();
+        if (!/^(?:(?:assets|background|shared|quotes|bookmarks|personalization(?:\/models)?|settings|history|newtab|developer|icons|vendor|tests\/browser)\/)?[\w.-]+\.(?:html|js|css|mjs|png|xml|bin|onnx|wasm)$/.test(file)) throw Error();
         const type = file.split('.').pop();
         const mime = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', xml: 'application/xml', bin: 'application/octet-stream', onnx: 'application/octet-stream', wasm: 'application/wasm' };
         let body = readFileSync(file);

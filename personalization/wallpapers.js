@@ -3,6 +3,8 @@ import { clearWallpapers, fingerprint } from './wallpaper-queue.js';
 import { sceneScores, subjectProfile, subjectScore } from './scene.js';
 import { confirmedPortrait } from './anime-faces.js';
 import { analyzeInWorker } from './analysis-client.js';
+import { pageTasks } from '../shared/page-tasks.js';
+import { backgroundPool } from '../background/task-pool.js';
 
 export const framingVersion = 4;
 export const slots = ['header', 'page', 'minimal'];
@@ -22,14 +24,20 @@ export function pan(image, width, height, dx, dy) {
 }
 
 export async function detectHeader(blob) {
+    let result;
+    await pageTasks('analysis', [blob], async image => { result = await detect(image); });
+    return result;
+}
+
+async function detect(blob) {
     let worker, timer;
     try {
-        worker = new Worker(new URL('./face-worker.js', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('../background/compute-worker.js', import.meta.url), { type: 'module' });
         return await new Promise(resolve => {
             timer = setTimeout(() => resolve(null), 18000);
             worker.onmessage = event => resolve(event.data);
             worker.onerror = () => resolve(null);
-            worker.postMessage(blob);
+            worker.postMessage({ type: 'portrait', blob });
         });
     } catch {
         return null;
@@ -187,7 +195,7 @@ export async function readWallpaper(slot, displayOnly = false) {
 
 async function upgradeFraming(slot, key, image) {
     const analysis = typeof Worker === 'function' ? await detectHeader(image.blob)
-        : await analyzeInWorker(image.blob, new AbortController().signal).catch(() => null);
+        : await backgroundPool.submit('analysis', () => analyzeInWorker(image.blob, new AbortController().signal)).promise.catch(() => null);
     return transaction(['settings'], 'readwrite', async store => {
         const current = await result(store.get(key));
         if (current?.id !== image.id || current.framingVersion === framingVersion) return current;
@@ -238,19 +246,19 @@ export function restoreWallpaperApiDefault(slot) {
     return setApiDismissed(slot, false);
 }
 
-async function persistWallpaper(slot, image, expected, dismissed = false, replace = false) {
+async function persistWallpaper(slot, image, expected, dismissed = false, replace = false, id = crypto.randomUUID()) {
     if (!slots.includes(slot)) throw Error('Unknown wallpaper');
     const key = 'wallpaper:' + slot;
     const hash = image?.api ? await fingerprint(image.blob) : null;
     const saved = await transaction(['settings'], 'readwrite', async store => {
         const previous = await result(store.get(key));
-        if (expected && previous?.id !== expected) return false;
+        if (expected !== undefined && (previous?.id ?? null) !== expected) return false;
         if (!image || replace) store.delete(pendingKey(slot));
         const reset = !image?.api || previous?.api !== image.api || previous.autoFocus !== image.autoFocus ||
             (slot !== 'page' && image.autoFocus && previous.framingVersion !== framingVersion);
         if (reset) await clearWallpapers(store, slot);
         const queueId = reset ? crypto.randomUUID() : previous.queueId;
-        if (image) store.put({ ...image, hash, queueId, framingVersion, id: crypto.randomUUID(), updated: Date.now() }, key);
+        if (image) store.put({ ...image, hash, queueId, framingVersion, id, updated: Date.now() }, key);
         else store.delete(key);
         if (dismissed) store.put(true, dismissedKey(slot));
         return true;
@@ -260,12 +268,12 @@ async function persistWallpaper(slot, image, expected, dismissed = false, replac
     return true;
 }
 
-export function saveWallpaper(slot, image, expected, replace = false) {
-    return persistWallpaper(slot, image, expected, false, replace);
+export function saveWallpaper(slot, image, expected, replace = false, id) {
+    return persistWallpaper(slot, image, expected, false, replace, id);
 }
 
-export function removeWallpaper(slot) {
-    return persistWallpaper(slot, null, undefined, true);
+export function removeWallpaper(slot, expected) {
+    return persistWallpaper(slot, null, expected, true);
 }
 
 export function nextRefresh(image, opening, now = Date.now()) {

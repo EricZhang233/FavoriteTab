@@ -18,10 +18,17 @@ function resolveId(ids, id) {
     return id;
 }
 
-async function restore(node, parentId, index, ids) {
-    const created = await chrome.bookmarks.create({ ...details(node), parentId, index });
+async function restore(node, parentId, index, ids, restored) {
+    const existing = restored.get(node.id);
+    const created = existing ? (await chrome.bookmarks.get(existing))[0]
+        : await chrome.bookmarks.create({ ...details(node), parentId, index });
+    if (existing) {
+        if (created?.parentId !== parentId) throw Error('Bookmark changed');
+        assertSame(details(created), details(node));
+    }
+    restored.set(node.id, created.id);
     if (created.id !== node.id) ids.set(node.id, created.id);
-    for (const child of node.children ?? []) await restore(child, created.id, undefined, ids);
+    for (const child of node.children ?? []) await restore(child, created.id, undefined, ids, restored);
 }
 
 export async function removeBookmark(node, { requireDuplicate = false } = {}) {
@@ -34,11 +41,12 @@ export async function removeBookmark(node, { requireDuplicate = false } = {}) {
     await current(node);
     if (node.url === undefined) await api.removeTree(node.id);
     else await api.remove(node.id);
+    const restored = new Map();
     return async (ids = new Map()) => {
         const parentId = resolveId(ids, node.parentId);
         validateWrite(await api.getTree(), null, parentId);
         const index = Math.min(node.index, (await api.getChildren(parentId)).length);
-        await restore(node, parentId, index, ids);
+        await restore(node, parentId, index, ids, restored);
     };
 }
 

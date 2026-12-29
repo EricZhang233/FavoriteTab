@@ -1,4 +1,4 @@
-import { cachedIcon } from './icon-cache.js';
+import { cachedIcon, readIcon } from './icon-cache.js';
 
 export function iconSize(cssPixels, ratio) {
     const required = Math.ceil(cssPixels * ratio);
@@ -9,17 +9,29 @@ export function iconSources(url, size = iconSize(30, globalThis.devicePixelRatio
     const icon = new URL(chrome.runtime.getURL('/_favicon/'));
     icon.searchParams.set('pageUrl', url.href);
     icon.searchParams.set('size', String(size));
-    const sources = [];
-    if (['http:', 'https:'].includes(url.protocol)) {
-        sources.push('https://www.google.com/s2/favicons?sz=' + size + '&domain=' + url.hostname);
-        sources.push('https://favicone.com/' + url.hostname + '?s=' + size);
-    }
+    const sources = ['http:', 'https:'].includes(url.protocol) ? remoteSources(url.hostname, size) : [];
     return [...sources, icon.href];
 }
 
+function remoteSources(host, size) {
+    return ['https://www.google.com/s2/favicons?sz=' + size + '&domain=' + host,
+        'https://favicone.com/' + host + '?s=' + size];
+}
+
+export async function fetchSiteIcon(key, resolve = resolveRemote) {
+    const split = key.indexOf(':');
+    const size = key.slice(0, split);
+    const sources = remoteSources(key.slice(split + 1), size);
+    const references = remoteSources('favoritetab.invalid', size);
+    for (const [index, source] of sources.entries()) {
+        const icon = await resolve(source, references[index]);
+        if (icon) return { src: icon, provider: new URL(source).hostname };
+    }
+    return null;
+}
+
 function pixels(image, size = 64) {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size;
+    const canvas = new OffscreenCanvas(size, size);
     const context = canvas.getContext('2d');
     context.drawImage(image, 0, 0, size, size);
     return context.getImageData(0, 0, size, size).data;
@@ -27,11 +39,11 @@ function pixels(image, size = 64) {
 
 export function isPlaceholder(data, sample) {
     if (data.every((value, index) => index % 4 !== 3 || value === 0)) return true;
+    if (data.length >= 16 && data.every(value => value >= 250)) return true;
     return !!sample && data.length === sample.length && data.every((value, i) => value === sample[i]);
 }
 
 
-// Favicone sometimes returns a resized monochrome folded sheet on a white tile.
 export function isBlankSheet(data) {
     const size = Math.sqrt(data.length / 4);
     if (!Number.isInteger(size) || size < 16) return false;
@@ -49,7 +61,6 @@ export function isBlankSheet(data) {
         }
         return true;
     }
-    // Allow one pixel of resampling around each edge in the 30px tile.
     const near = check => [-1, 0, 1].some(check);
     for (const p of ink) {
         const x = (p % size + 0.5) * 30 / size;
@@ -75,13 +86,9 @@ if (globalThis.document) globalThis.chrome?.storage?.onChanged?.addListener((cha
         const loader = loaders.get(image);
         if (loader) jobs.set(loader.key, loader);
     }
-    const pending = jobs.values();
-    async function consume() {
-        for (const { key, fetchIcon } of pending) {
-            await cachedIcon(key, fetchIcon).catch(error => console.warn('iconCacheResume', error));
-        }
+    for (const { key, fetchIcon } of jobs.values()) {
+        getIcon(key, fetchIcon).catch(error => console.warn('iconCacheResume', error.name));
     }
-    for (let i = 0; i < Math.min(4, jobs.size); i++) void consume();
 });
 
 async function remoteImage(src, reference = false) {
@@ -91,19 +98,19 @@ async function remoteImage(src, reference = false) {
         referrerPolicy: 'no-referrer',
         signal: AbortSignal.timeout(4000),
     });
-    // Google can deliver a valid globe image with HTTP 404.
     if (!response.ok && !reference) throw new Error('Missing favicon');
     const bitmap = await createImageBitmap(await response.blob());
     try {
-        // Only normalize the comparison image. Keep the display bitmap at native resolution.
         const data = pixels(bitmap);
         if (reference) return { data };
-        const canvas = document.createElement('canvas');
         const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
         canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        return { data, src: canvas.toDataURL() };
+        const blob = await canvas.convertToBlob();
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        return { data, src: 'data:image/png;base64,' + btoa(binary) };
     } finally {
         bitmap.close();
     }
@@ -120,6 +127,16 @@ export async function resolveRemote(src, sampleUrl, load = remoteImage) {
     } catch {
         return null;
     }
+}
+
+async function getIcon(key, fetchIcon) {
+    if (fetchIcon) return cachedIcon(key, fetchIcon);
+    const hit = await readIcon(key);
+    if (hit?.expires > Date.now()) return hit.src;
+    const job = chrome.runtime.sendMessage({ type: 'siteIcon', key, refresh: !!hit?.src }).catch(() => null);
+    if (hit?.src) return hit.src;
+    const src = await job;
+    return typeof src === 'string' ? src : null;
 }
 
 export async function loadIcon(image, url, {
@@ -141,16 +158,9 @@ export async function loadIcon(image, url, {
     if (!image.isConnected) return;
     if (!sources.length) return showLocal();
     const key = size + ':' + url.hostname;
-    const fetchIcon = async () => {
-        const references = iconSources(new URL('https://favoritetab.invalid/'), size);
-        for (const [index, source] of sources.entries()) {
-            const icon = await resolve(source, references[index]);
-            if (icon) return { src: icon, provider: new URL(source).hostname };
-        }
-        return null;
-    };
+    const fetchIcon = resolve === resolveRemote ? null : () => fetchSiteIcon(key, resolve);
     loaders.set(image, { key, fetchIcon });
-    const result = await cachedIcon(key, fetchIcon);
+    const result = await getIcon(key, fetchIcon);
     if (!image.isConnected) return;
     if (!result) return showLocal();
     image.onerror = showLocal;

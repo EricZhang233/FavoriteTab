@@ -2,7 +2,6 @@ export function flatten(nodes) {
     return nodes.flatMap(node => [node, ...flatten(node.children ?? [])]);
 }
 
-// A dialog or drag can outlive its bookmark snapshot when another tab edits the tree.
 export function validateWrite(tree, target, parentId, deleting = false) {
     const nodes = new Map(flatten(tree).map(node => [node.id, node]));
     if (target) {

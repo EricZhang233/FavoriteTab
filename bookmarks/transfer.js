@@ -128,9 +128,24 @@ export function bookmarkStats(groups, replace) {
 }
 
 export async function importBookmarks(api, stats, progress) {
+    const writes = new Map();
     async function check(dest, created = new Set()) {
         const [live] = await api.getSubTree(dest.id);
         if (signature(live.children.filter(item => !created.has(item.id))) !== signature(dest.children)) throw Error('changed');
+        if (created.size) {
+            const verify = (node, parentId) => {
+                const expected = writes.get(node.id);
+                if (!expected || expected.parentId !== parentId || expected.title !== node.title || expected.url !== node.url) throw Error('changed');
+                for (const child of node.children ?? []) verify(child, node.id);
+                if ((node.children?.length ?? 0) !== expected.count) throw Error('changed');
+            };
+            const byId = new Map(live.children.map(child => [child.id, child]));
+            for (const id of created) {
+                const item = byId.get(id);
+                if (!item) throw Error('changed');
+                verify(item, dest.id);
+            }
+        }
     }
     async function append(parentId, steps, created) {
         for (const step of steps) {
@@ -138,22 +153,47 @@ export async function importBookmarks(api, stats, progress) {
             if (!id) {
                 const node = await api.create({ parentId, title: step.title, ...(step.url ? { url: step.url } : {}) });
                 id = node.id;
+                writes.set(id, { parentId, title: node.title, url: node.url, count: step.children?.length ?? 0 });
                 created?.add(id);
                 progress();
             }
             if (step.children) await append(id, step.children);
         }
     }
-    for (const { dest } of stats.tasks) await check(dest);
-    for (const { dest, steps } of stats.tasks) {
-        const created = new Set();
-        await append(dest.id, steps, created);
-        if (stats.removed) {
-            await check(dest, created);
-            for (const item of dest.children) {
-                if (item.children) await api.removeTree(item.id);
-                else await api.remove(item.id);
-            }
+    async function removeOriginal(item, parentId) {
+        const [live] = await api.getSubTree(item.id);
+        if (!live || live.parentId !== parentId || signature(live) !== signature(item)) throw Error('changed');
+        for (const child of item.children ?? []) await removeOriginal(child, item.id);
+        if (item.children) {
+            const [folder] = await api.getSubTree(item.id);
+            if (!folder || folder.parentId !== parentId || folder.title !== item.title || folder.children.length) throw Error('changed');
         }
+        await api.remove(item.id);
+    }
+    const staged = [];
+    for (const { dest } of stats.tasks) await check(dest);
+    try {
+        for (const { dest, steps } of stats.tasks) {
+            const created = new Set();
+            await append(dest.id, steps, created);
+            staged.push({ dest, created });
+        }
+        if (!stats.removed) return;
+        for (const { dest, created } of staged) await check(dest, created);
+    } catch (error) {
+        let rolledBack = 0;
+        for (const [id, expected] of [...writes].reverse()) {
+            try {
+                const [live] = await api.getSubTree(id);
+                if (live?.parentId !== expected.parentId || live.title !== expected.title ||
+                    live.url !== expected.url || live.children?.length) continue;
+                await api.remove(id);
+                rolledBack++;
+            } catch (failure) { console.warn('Bookmark rollback', failure.name); }
+        }
+        throw Object.assign(new Error(error.message, { cause: error }), { rolledBack });
+    }
+    for (const { dest } of staged) {
+        for (const item of dest.children) await removeOriginal(item, dest.id);
     }
 }

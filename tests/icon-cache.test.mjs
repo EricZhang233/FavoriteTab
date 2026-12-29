@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cachedIcon } from '../icons/icon-cache.js';
+import { cachedIcon, refreshIcon } from '../icons/icon-cache.js';
 
 test('24h lifetime is fixed from write; hits do not extend it', async () => {
     const entries = new Map();
@@ -16,8 +16,29 @@ test('24h lifetime is fixed from write; hits do not extend it', async () => {
     assert.equal(await load(key), 'icon1');
     assert.equal(await load('128:example.org'), 'icon2');
     time++;
+    assert.equal(await load(key), 'icon1');
+    await refreshIcon(key, async () => assert.fail(), storage, () => time);
     assert.equal(await load(key), 'icon3');
     assert.equal(await load('128:example.org'), 'icon2');
+});
+
+test('slow or failed refresh never displaces the previous icon', async () => {
+    const key = '32:slow.example';
+    let entry = { key, src: 'old', expires: 1, created: 0 }, finish, calls = 0;
+    const storage = { read: async () => entry, write: async value => { entry = value; } };
+    const fetch = () => { calls++; return new Promise(resolve => { finish = resolve; }); };
+    const read = () => cachedIcon(key, fetch, storage, () => 1);
+    assert.equal(await read(), 'old');
+    assert.equal(await read(), 'old');
+    assert.equal(calls, 1);
+    const task = refreshIcon(key, fetch, storage, () => 1);
+    finish(null);
+    await task;
+    assert.equal(entry.src, 'old');
+    assert.equal(entry.created, 0);
+    assert.equal(entry.expires, 300001);
+    await read();
+    assert.equal(calls, 1);
 });
 
 test('storage failure does not prevent display', async () => {

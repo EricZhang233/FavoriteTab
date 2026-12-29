@@ -36,7 +36,6 @@ export function result(request) {
     });
 }
 
-// Only await requests on this transaction inside work. Network I/O stays outside.
 export async function transaction(names, mode, work) {
     const db = await database();
     const tx = db.transaction(names, mode);
@@ -56,7 +55,6 @@ export async function transaction(names, mode, work) {
 }
 
 export function pulse(key, value = crypto.randomUUID()) {
-    // Changes wake the worker and other views without broadcasting the data.
     return globalThis.chrome?.storage?.session?.set({ [key]: value }).catch(console.error);
 }
 

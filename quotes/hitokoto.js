@@ -83,7 +83,7 @@ export async function requestQuote(signal, item, random = Math.random) {
             const quote = parseQuote(body, response.headers.get('content-type') ?? '');
             if (quote) return quote;
         } catch {
-            // Keep the placeholder if no source is reachable.
+            continue;
         }
     }
     return null;

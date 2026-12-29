@@ -1,4 +1,5 @@
 import { poetryCategories, extraCategories } from './poetry-categories.js';
+import { sourceText as strings } from '../shared/messages.js';
 
 const dialog = document.getElementById('filters');
 const form = dialog.querySelector('form');
@@ -10,7 +11,7 @@ cancel.onclick = () => dialog.close();
 function selectionTools(group, tr) {
     const bar = document.createElement('span');
     bar.className = 'selection-tools';
-    for (const [label, invert] of [[tr('全选', 'Select all'), false], [tr('反选', 'Invert selection'), true]]) {
+    for (const [label, invert] of [[tr(...strings.all), false], [tr(...strings.invert), true]]) {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = label;
@@ -30,7 +31,7 @@ function fillCategories(current, tr) {
     selected.delete('all');
     const group = document.createElement('fieldset');
     const legend = document.createElement('legend');
-    legend.textContent = tr('诗词分类（可多选，不选则不限）', 'Categories (select any or leave blank for all)');
+    legend.textContent = tr(...strings.poetry);
     const list = document.createElement('article');
     list.className = 'poetry';
     group.append(legend, selectionTools(group, tr), list);
@@ -69,7 +70,7 @@ function fillCategories(current, tr) {
 export function openFilters(item, title, zh, save) {
     const tr = (cn, en) => zh ? cn : en;
     const ht = item.id === 'hitokoto';
-    dialog.querySelector('h2').textContent = title + tr(' 设置', ' settings');
+    dialog.querySelector('h2').textContent = title + tr(...strings.settings);
     function render(values) {
         fields.replaceChildren();
         status.textContent = '';
@@ -99,10 +100,9 @@ export function openFilters(item, title, zh, save) {
         if (ht) {
             const group = document.createElement('fieldset');
             const legend = document.createElement('legend');
-            legend.textContent = tr('句子类型（不选则不限）', 'Categories (none selects all)');
+            legend.textContent = tr(...strings.categories);
             const grid = document.createElement('div');
-            const names = tr('动画 漫画 游戏 文学 原创 网络 其他 影视 诗词 网易云 哲学 抖机灵',
-                'Anime Comics Games Literature Original Web Other Film Poetry NetEase Philosophy Humor');
+            const names = tr(...strings.names);
             names.split(' ').forEach((name, i) => {
                 const label = document.createElement('label');
                 const box = document.createElement('input');
@@ -116,11 +116,11 @@ export function openFilters(item, title, zh, save) {
             group.append(legend, selectionTools(group, tr), grid);
             fields.append(group);
         } else {
-            field(tr('作者（多位用 | 分隔）', 'Authors (separate with |)'), 'author', 'text', 'Mark Twain');
-            field(tr('标签（逗号表示同时满足，| 表示任选）', 'Tags (comma for all, | for any)'), 'tags', 'text', 'wisdom|life');
+            field(tr(...strings.author), 'author', 'text', 'Mark Twain');
+            field(tr(...strings.tags), 'tags', 'text', 'wisdom|life');
         }
-        field(tr('最少字数', 'Min characters'), 'min', 'number', '0');
-        field(tr('最多字数', 'Max characters'), 'max', 'number', ht ? '30' : tr('不限', 'No limit'));
+        field(tr(...strings.min), 'min', 'number', '0');
+        field(tr(...strings.max), 'max', 'number', ht ? '30' : tr(...strings.unlimited));
     }
     reset.onclick = () => render({});
     form.onsubmit = async event => {
@@ -136,14 +136,13 @@ export function openFilters(item, title, zh, save) {
         const min = Number(filters.min || 0);
         const max = Number(filters.max || (ht ? 30 : Infinity));
         if (ht ? min >= max : min > max) {
-            status.textContent = ht ? tr('最多字数须大于最少字数，留空默认为 30。', 'Maximum must exceed minimum. Default maximum is 30.')
-                : tr('最多字数不能小于最少字数。', 'Maximum cannot be below minimum.');
+            status.textContent = tr(...(ht ? strings.strict : strings.range));
             return;
         }
         submit.disabled = true;
         try {
             if (await save(filters)) dialog.close();
-            else status.textContent = tr('保存失败，请重试。', 'Could not save. Try again.');
+            else status.textContent = tr(...strings.save);
         } finally {
             submit.disabled = false;
         }

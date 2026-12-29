@@ -1,4 +1,5 @@
 import { notify, commands, report, tr } from '../shared/actions.js';
+import { homeMessages } from '../shared/messages.js';
 import { setScrollStart } from '../shared/scrollbar.js';
 import { displayWallpapers } from '../personalization/wallpaper-view.js';
 import { setupMinimalScroll } from '../personalization/minimal-scroll.js';
@@ -12,6 +13,7 @@ import { recordShown, whenShown } from '../quotes/quote-recent.js';
 import { loadQuote, signature } from '../quotes/quote-queue.js';
 import { quoteLineLimit } from '../quotes/quote-layout.js';
 import { welcomePending } from './onboarding.js';
+const copy = () => homeMessages[tr('zh', 'en')];
 
 
 startClock(document.querySelector('#local-clock'));
@@ -23,7 +25,7 @@ function scheduleHistory() {
     historyModule = import('../history/history.js').then(({ createHistory }) => {
         updateHistory = createHistory();
         updateHistory(settings);
-    }).catch(error => report(error, tr('历史记录加载失败', 'Could not load history')));
+    }).catch(error => report(error, copy().historyError));
 }
 
 const folders = createGrid(grid);
@@ -53,9 +55,20 @@ new ResizeObserver(([entry]) => {
     if (settings && !fitsHeight(style)) requestAnimationFrame(() => showQuote(settings));
 }).observe(quoteText);
 
+let waitingForQuote = false;
+function recoverQuote() {
+    if (waitingForQuote && settings && !document.hidden) showQuote(settings);
+}
+window.addEventListener('online', recoverQuote);
+document.addEventListener('visibilitychange', recoverQuote);
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'session' && changes.quoteQueueChanged?.newValue?.event === 'append') recoverQuote();
+});
+
 function showQuote(config, onEmpty) {
+    waitingForQuote = false;
     return updateQuote(config, onEmpty).catch(error => {
-        if (error.name !== 'AbortError') report(error, tr('一言加载失败', 'Quote unavailable'));
+        if (error.name !== 'AbortError') report(error, copy().unavailable);
     });
 }
 
@@ -76,18 +89,18 @@ quoteText.addEventListener('contextmenu', event => {
     const quote = displayed;
     if (!quote || event.shiftKey) return;
     commands(event, [
-        ['copy', tr('复制一言', 'Copy quote'), async () => {
+        ['copy', copy().copy, async () => {
             await navigator.clipboard.writeText(quote.text);
-            notify(tr('已复制', 'Copied'));
+            notify(copy().copied);
         }],
-        ['save', tr('收藏一言', 'Save quote'), async () => {
+        ['save', copy().save, async () => {
             if (settings.quoteItems.some(item => item.type === 'custom' && item.text === quote.text)) {
-                return notify(tr('已在本地句子中', 'Already saved'));
+                return notify(copy().exists);
             }
             if (quote.text.length > 500 || quote.source?.length > 120) throw Error('Quote exceeds storage limits');
             const item = { id: crypto.randomUUID(), type: 'custom', text: quote.text, author: quote.source || '', enabled: true };
             await saveSetting('quoteItems', [...settings.quoteItems, item], settings.quoteRevision);
-            notify(tr('已添加到本地句子', 'Saved as a local quote'));
+            notify(copy().saved);
         }],
     ]);
 });
@@ -112,13 +125,17 @@ async function updateQuote(config, onEmpty) {
             item?.type === 'builtin' ? item.id : '';
         return true;
     }, onEmpty);
-    if (request.signal.aborted || !quote) return;
+    if (request.signal.aborted) return;
+    if (!quote) {
+        waitingForQuote = config.quoteItems.some(item => item.enabled);
+        return;
+    }
     displayed = quote;
     saveMetrics({ quoteReadyMs: Math.round(performance.now() - started) });
     text.textContent = quote.text;
     author.textContent = quote.source ? '—— ' + quote.source : placeholder;
     whenShown(request.signal, () => {
-        if (fitsHeight()) recordShown(quote, provider, sourceId).catch(error => report(error, tr('未能保存一言显示记录', 'Could not save quote history')));
+        if (fitsHeight()) recordShown(quote, provider, sourceId).catch(error => report(error, copy().recentError));
     });
 }
 
@@ -144,8 +161,8 @@ async function refresh() {
         nodes = tree;
         render();
     } catch (error) {
-        if (nodes) report(error, tr('收藏刷新失败，仍显示上次结果', 'Refresh failed. Showing previous bookmarks.'));
-        else grid.textContent = '无法读取收藏夹 / Cannot load bookmarks';
+        if (nodes) report(error, copy().stale);
+        else grid.textContent = copy().read;
     }
 }
 
@@ -205,10 +222,10 @@ if (await welcomePending().catch(() => false)) {
     card.style.setProperty('--header-height', next.headerHeight + 'px');
     if (modeChanged) minimalScroll(next.minimalMode);
     const gear = document.querySelector('#settings-button');
-    gear.title = zh ? '设置' : 'Settings';
+    gear.title = copy().settings;
     gear.setAttribute('aria-label', gear.title);
     const down = document.getElementById('show-collections');
-    down.title = zh ? '展开主页' : 'Expand home page';
+    down.title = copy().expand;
     down.setAttribute('aria-label', down.title);
     for (const link of document.querySelectorAll('.clock-link, #settings-button')) {
         link.target = next.openInNewTab ? '_blank' : '_self';
@@ -222,4 +239,4 @@ if (await welcomePending().catch(() => false)) {
     if (modeChanged) refresh();
     else if (redraw) render();
     scheduleHistory();
-}).catch(error => report(error, tr('无法读取扩展设置，请重新加载扩展。', 'Unable to read settings. Reload the extension.')));
+}).catch(error => report(error, copy().error));

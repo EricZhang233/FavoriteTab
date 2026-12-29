@@ -3,7 +3,8 @@ import { setupAbout } from './about.js';
 import { setupBrowserTransfer } from './browser-transfer.js';
 import { setupArchive } from './archive-page.js';
 import { setupPersonalization } from '../personalization/editor.js';
-import { bookmarkMessages, quoteMessages } from '../shared/messages.js';
+import { bookmarkMessages, quoteMessages, sourceText } from '../shared/messages.js';
+import { settingsText as s } from '../shared/transfer-messages.js';
 import { setupBookmarkTools } from '../bookmarks/bookmark-tools.js';
 import { backupSettings, readBackup, restoreSettings } from './settings-backup.js';
 import { renderPreferences } from './options.js';
@@ -36,19 +37,14 @@ function updatePreview(resetMode) {
     conflicts.hidden = !plan.conflicts;
     if (plan.conflicts && !mode) return;
     if (mode === 'replace') {
-        get('mode-note').textContent = tr('按文件更新列出的预置源。所选自定义列表将被替换，文件中没有的项目会被删除。',
-            'Update listed presets and replace selected custom lists. Entries missing from the file will be removed.');
+        get('mode-note').textContent = tr(...s.overwrite);
     } else if (mode === 'merge') {
-        get('mode-note').textContent = tr('保留本地开关和筛选条件，补齐缺失设置，跳过重复项目。',
-            'Keep local switches and filters, fill missing settings and skip duplicates.');
+        get('mode-note').textContent = tr(...s.merge);
     }
     const { added, updated, removed, skipped, origins } = plan;
-    const summary = tr(
-        '新增 ' + added + ' 项，更新 ' + updated + ' 项，删除 ' + removed + ' 项，跳过 ' + skipped + ' 项。',
-        'Add ' + added + ', update ' + updated + ', remove ' + removed + ', skip ' + skipped + '.'
-    );
+    const summary = tr(...s.summary(plan));
     const names = plan.changedPresets.map(id => zh ? presets[id].name : presets[id].en ?? presets[id].name);
-    const details = names.length ? [tr('预置源 · ', 'Presets · ') + names.join(tr('、', ', '))] : [];
+    const details = names.length ? [tr(...s.presets) + ' · ' + names.join(tr(...s.separator))] : [];
     get('quote-summary').textContent = [summary, ...details, ...origins.map(origin => new URL(origin).hostname)].join('\n');
     if (!added && !updated && !removed) return;
     pending = plan;
@@ -62,9 +58,9 @@ function showImport(file, yaml) {
     archive = prepareImport(yaml, items);
     get('import-name').textContent = file.name;
     const labels = {
-        presets: tr('预置源', 'Presets'),
-        sources: tr('自定义源', 'Custom sources'),
-        quotes: tr('自定义一言', 'Custom quotes'),
+        presets: tr(...s.presets),
+        sources: tr(...s.sources),
+        quotes: tr(...s.quotes),
     };
     const choices = sections.querySelector('.actions');
     choices.replaceChildren();
@@ -105,19 +101,16 @@ fileInput.onchange = async () => {
         showImport(file, yaml);
     } catch (error) {
         if (error.message === 'presets') {
-            feedback.textContent = tr('请检查预置源名称、开关和筛选条件。', 'Check preset names, switches and filters.');
+            feedback.textContent = tr(...s.badPreset);
             return;
         }
         if (error.message === 'header') {
-            feedback.textContent = tr('无法导入，文件首行必须为 ', 'The first line must be ') + quoteHeader;
+            feedback.textContent = tr(...s.header) + quoteHeader;
             return;
         }
         const entry = /^(sources|quotes)\[(\d+)\]$/.exec(error.message);
-        const detail = error.mark ? tr('第 ' + (error.mark.line + 1) + ' 行', 'Line ' + (error.mark.line + 1)) :
-            entry ? tr('第 ' + entry[2] + (entry[1] === 'sources' ? ' 个自定义源' : ' 条自定义一言'),
-                (entry[1] === 'sources' ? 'Source ' : 'Quote ') + entry[2]) : '';
-        feedback.textContent = detail ? tr('无法导入，请检查', 'Import failed. Check ') + detail + tr('。', '.') :
-            tr('无法导入，请选择有效的一言文件。', 'Choose a valid quote file.');
+        const detail = error.mark ? tr(...s.line(error.mark.line + 1)) : entry ? tr(...s.entry(entry)) : '';
+        feedback.textContent = tr(...(detail ? s.invalid(detail) : s.file));
     }
 };
 
@@ -131,9 +124,9 @@ get('confirmImport').onclick = async event => {
         if (pending !== plan) return;
         await saveSetting('quoteItems', plan.next, currentSettings.quoteRevision);
         cancelImport();
-        feedback.textContent = tr('导入完成。', 'Import complete.');
+        feedback.textContent = tr(...s.imported);
     } catch {
-        feedback.textContent = tr('保存失败，请重试。', 'Could not save. Try again.');
+        feedback.textContent = tr(...sourceText.save);
     } finally {
         for (const control of controls) control.disabled = false;
     }
@@ -154,7 +147,7 @@ get('exportQuotes').onclick = () => {
     try {
         download(exportQuotes(items), 'FavoriteTab-quotes.yaml');
     } catch {
-        feedback.textContent = tr('导出失败，请重试。', 'Export failed. Try again.');
+        feedback.textContent = tr(...s.exportError);
     }
 };
 
@@ -168,12 +161,12 @@ get('download').onclick = () => download(sample.textContent, 'FavoriteTab-templa
 get('copy').onclick = async () => {
     try {
         await navigator.clipboard.writeText(sample.textContent);
-        get('copy-status').textContent = tr('模板已复制。', 'Template copied.');
+        get('copy-status').textContent = tr(...s.copied);
     } catch {
         expandTemplate(true);
         const selection = window.getSelection();
         selection.selectAllChildren(sample);
-        get('copy-status').textContent = tr('已选中模板，请按 Ctrl+C 复制。', 'Press Ctrl+C to copy the selected template.');
+        get('copy-status').textContent = tr(...s.selected);
     }
 };
 
@@ -241,30 +234,27 @@ observeSettings(settings => {
     renderPreferences(settings);
     get('duplicate-description').textContent = bookmarkMessages[settings.userLang].compare;
     document.title = get('settings-caption').textContent;
-    document.querySelector('header a').setAttribute('aria-label', tr('返回新标签页', 'Back to new tab'));
+    document.querySelector('header a').setAttribute('aria-label', tr(...s.back));
     renderPage();
     if (archive && changed) {
         cancelImport();
-        feedback.textContent = tr('一言已更改，请重新选择文件。', 'Quotes changed. Select the file again.');
+        feedback.textContent = tr(...s.changed);
     }
     const quotes = items.filter(item => item.type === 'custom').length;
     const sources = items.filter(item => item.type === 'api').length;
     const builtins = items.filter(item => item.type === 'builtin');
-    get('count').textContent = tr(builtins.length + ' 个预置源 · ' + quotes + ' 条一言 · ' + sources + ' 个自定义源',
-        'Presets · ' + builtins.length + ' / Quotes · ' + quotes + '    /    Custom sources · ' + sources);
-    const hint = tr('请保留首行标记，否则无法导入。\n# presets:（预置源）、sources:（自定义源）、quotes:（自定义一言）至少保留一项。\n# 预置源沿用当前配置。省略 filters 保留原筛选，filters: {} 恢复默认。\n# 不需要的部分，请删除标题行及其下方所有缩进内容。\n# author（出处）可留空。源的 title（标题）和 home（主页）可留空。示例源默认关闭，请替换网址后再启用。',
-        'Keep the first line unchanged or the import will fail.\n# Keep at least one section: presets, sources or quotes.\n# Presets reflect current settings. Omit filters to keep them or use filters: {} to reset.\n# To omit a section, delete its heading and all indented lines below it.\n# The author is optional. Source title and home are optional. Replace the sample URL before enabling the source.');
+    get('count').textContent = tr(...s.counts(builtins.length, quotes, sources));
+    const hint = tr(...s.hint);
     sample.textContent = exportQuotes([
         ...builtins,
-        { type: 'api', url: 'https://example.com/quote', title: tr('示例源', 'Example'), home: 'https://example.com/', enabled: false },
-        { type: 'custom', text: tr('行到水穷处，坐看云起时。', 'Every path begins with a step.'),
-            author: tr('王维', 'Example'), enabled: true },
-        { type: 'custom', text: tr('今天也留一点时间给自己。', 'Make time for yourself today.'), enabled: true },
+        { type: 'api', url: 'https://example.com/quote', title: tr(...s.example), home: 'https://example.com/', enabled: false },
+        { type: 'custom', text: tr(...s.quote), author: tr(...s.author), enabled: true },
+        { type: 'custom', text: tr(...s.second), enabled: true },
     ], hint);
     get('importQuotes').disabled = get('exportQuotes').disabled = false;
 }).catch(error => {
     console.error(error);
-    get('status').textContent = '无法读取设置 / Could not read settings';
+    get('status').textContent = s.readError.join(' / ');
 });
 
 setupBookmarkTools(() => currentSettings);
@@ -274,8 +264,8 @@ setupArchive(get, tr, download, () => currentSettings);
 get('backup').onclick = () => {
     try {
         download(backupSettings(currentSettings), 'FavoriteTab-settings.yaml');
-        backupStatus.textContent = tr('请妥善保管备份，文件包含完整接口地址。', 'Keep this backup private. It contains full API URLs.');
-    } catch { backupStatus.textContent = tr('备份失败', 'Backup failed'); }
+        backupStatus.textContent = tr(...s.private);
+    } catch { backupStatus.textContent = tr(...s.failed); }
 };
 get('restore').onclick = () => get('backup-file').click();
 get('backup-file').onchange = async event => {
@@ -286,9 +276,8 @@ get('backup-file').onchange = async event => {
     try {
         const plan = readBackup(await file.text());
         const revision = currentSettings.quoteRevision;
-        if (!confirm([file.name, tr('替换常规设置和全部一言配置？这会清空待显示队列。', 'Replace general settings and all quotes? The pending queue will be cleared.'),
-            tr('一言项目数 ', 'Entries ') + plan.local.quoteItems.length, ...plan.origins].join('\n'))) return;
+        if (!confirm([file.name, tr(...s.confirm), tr(...s.entries) + plan.local.quoteItems.length, ...plan.origins].join('\n'))) return;
         await restoreSettings(plan, revision);
-        backupStatus.textContent = tr('已恢复扩展配置', 'Extension settings restored');
-    } catch { backupStatus.textContent = tr('恢复失败，请检查备份文件或重新选择。', 'Restore failed. Check the backup or select it again.'); }
+        backupStatus.textContent = tr(...s.restored);
+    } catch { backupStatus.textContent = tr(...s.restoreError); }
 };

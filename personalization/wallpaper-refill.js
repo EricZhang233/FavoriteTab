@@ -1,14 +1,11 @@
 import { readSettings, pulse } from '../shared/database.js';
+import { backgroundPool } from '../background/task-pool.js';
 import { analyzeInWorker } from './analysis-client.js';
 import { fetchWallpaper, prepareWallpaper, readWallpaper, slots } from './wallpapers.js';
 import { clearWallpaperQueues, enqueueWallpaper, wallpaperLimit, wallpaperCount } from './wallpaper-queue.js';
 
-export function wallpaperPlan(count, cores = navigator.hardwareConcurrency || 2) {
-    const limit = count < 5 ? 3 : count < 14 ? 2 : 1;
-    return {
-        workers: Math.min(limit, Math.max(1, cores - 1), Math.max(0, wallpaperLimit - count)),
-        delay: count < 5 ? 1500 : count < 14 ? 5000 : 15000
-    };
+export function wallpaperPlan(count) {
+    return { missing: Math.max(0, wallpaperLimit - count), delay: count < 5 ? 1500 : count < 14 ? 5000 : 15000 };
 }
 
 async function prepare(slot, image, signal) {
@@ -38,25 +35,45 @@ export function startWallpaperRefill(pause) {
     const jobs = new Map();
     const alarm = 'wallpaper-refill';
     let revision = 0, suspended = false;
-    async function fill(slot, image, signal) {
+    async function fill(slot, image, controller) {
+        const { signal } = controller;
         let misses = 0;
-        while (!signal.aborted && navigator.onLine !== false) {
-            const count = await wallpaperCount(slot);
-            if (signal.aborted || count >= wallpaperLimit) return;
-            const { workers } = wallpaperPlan(count);
-            const batch = Array.from({ length: Math.min(workers, 3 - misses) }, () => prepare(slot, image, signal));
-            for (const task of batch) {
-                const { fresh, started, timing, phase, errorName } = await task;
-                if (signal.aborted) return;
-                const state = !fresh ? 'error' : await enqueueWallpaper(slot, image, fresh) ? 'added' : 'duplicate';
-                misses = state === 'added' ? 0 : misses + 1;
-                await pulse('wallpaperStats:' + slot, { state, duration: Date.now() - started, time: Date.now(),
-                    queueId: image.queueId, phase, errorName, timing, misses, concurrency: batch.length });
-                if (signal.aborted || misses >= 3) return;
+        const pending = new Set();
+        async function produce() {
+            const concurrency = backgroundPool.state().lanes.find(lane => lane.name === 'wallpapers').running;
+            const { fresh, started, timing, phase, errorName } = await prepare(slot, image, signal);
+            if (signal.aborted) return;
+            const state = !fresh ? 'error' : await enqueueWallpaper(slot, image, fresh) ? 'added' : 'duplicate';
+            if (signal.aborted) return;
+            misses = state === 'added' ? 0 : misses + 1;
+            if (misses >= 3) controller.abort();
+            await pulse('wallpaperStats:' + slot, { state, duration: Date.now() - started, time: Date.now(),
+                queueId: image.queueId, phase, errorName, timing, misses, concurrency });
+            return state;
+        }
+        try {
+            while (!signal.aborted && navigator.onLine !== false) {
+                const reserved = pending.size;
+                const { missing, delay } = wallpaperPlan(await wallpaperCount(slot));
+                if (signal.aborted || !missing) break;
+                const demand = backgroundPool.demand(missing - reserved);
+                for (let i = 0; i < demand; i++) {
+                    const job = backgroundPool.submit('wallpapers', produce, { signal, failed: state => state === 'error' }).promise
+                        .catch(error => {
+                            if (!signal.aborted) {
+                                console.warn('Wallpaper enqueue failed', error.name);
+                                controller.abort();
+                            }
+                        })
+                        .finally(() => pending.delete(job));
+                    pending.add(job);
+                }
+                if (pending.size) await Promise.race(pending);
+                if (!signal.aborted && await wallpaperCount(slot) < wallpaperLimit) await pause(signal, delay);
             }
-            const size = await wallpaperCount(slot);
-            if (signal.aborted || size >= wallpaperLimit) return;
-            await pause(signal, wallpaperPlan(size).delay);
+        } finally {
+            controller.abort();
+            await Promise.allSettled(pending);
         }
     }
     async function sync() {
@@ -88,7 +105,7 @@ export function startWallpaperRefill(pause) {
             if (jobs.has(slot)) continue;
             const job = { id: image.queueId, controller: new AbortController(), done: null };
             jobs.set(slot, job);
-            job.done = fill(slot, image, job.controller.signal).catch(() => console.warn('Wallpaper refill failed', slot))
+            job.done = fill(slot, image, job.controller).catch(() => console.warn('Wallpaper refill failed', slot))
                 .finally(() => { if (jobs.get(slot) === job) jobs.delete(slot); });
         }
     }

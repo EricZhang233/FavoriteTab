@@ -8,16 +8,19 @@ async function getHost() {
     const existing = await find();
     if (existing) return existing;
     await chrome.offscreen.createDocument({
-        url, reasons: ['WORKERS'], justification: 'Run local wallpaper framing in dedicated workers.'
+        url, reasons: ['WORKERS'], justification: 'Run wallpaper framing and favicon processing in dedicated workers.'
     });
     return find();
+}
+
+export function workerHost() {
+    return opening ??= getHost().finally(() => { opening = undefined; });
 }
 
 export async function analyzeInWorker(blob, signal) {
     if (!chrome.offscreen || !globalThis.clients) return analyzePortraits(blob);
     try {
-        opening ??= getHost().finally(() => { opening = undefined; });
-        const host = await opening;
+        const host = await workerHost();
         signal.throwIfAborted();
         if (!host) return analyzePortraits(blob);
         const data = await new Promise(resolve => {

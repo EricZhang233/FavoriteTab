@@ -1,4 +1,5 @@
 import { gapTarget } from './drop.js';
+import { bookmarkMessages } from '../shared/messages.js';
 import { visibleRoots } from './bookmarks.js';
 import { commands, report, notify } from '../shared/actions.js';
 import { changeBookmark, removeBookmark, sortFolder } from './bookmark-changes.js';
@@ -11,12 +12,13 @@ const name = get('name'), url = get('url'), parent = get('parent');
 
 export function createManager(grid, folders, refresh) {
     let roots, index, home, zh, dragged, busy = false;
-    const tr = (cn, en) => zh ? cn : en;
+    let copy = bookmarkMessages.en;
     const tile = event => event.target.closest('.bookmark-tile');
     const editable = node => node && node.parentId !== home && !node.unmodifiable && !node.folderType;
 
     function view(tree, lang) {
         zh = lang === 'zh';
+        copy = bookmarkMessages[lang];
         roots = tree[0].children;
         home = tree[0].id;
         index = new Map(flatten(roots).map(node => [node.id, node]));
@@ -28,13 +30,13 @@ export function createManager(grid, folders, refresh) {
         busy = true;
         try {
             const undo = await operation();
-            if (undo) notify(tr('收藏已更新', 'Bookmarks updated'), undo, async runUndo => {
+            if (undo) notify(copy.updated, undo, async runUndo => {
                 if (busy) throw Error('Busy');
                 busy = true;
                 try { await runUndo(); } finally { busy = false; await refresh(); }
             });
         } catch (error) {
-            report(error, tr('操作未完成，请检查当前收藏夹。', 'Operation incomplete. Check your bookmarks.'));
+            report(error, copy.incomplete);
         } finally {
             await refresh();
             busy = false;
@@ -60,12 +62,12 @@ export function createManager(grid, folders, refresh) {
         const bar = roots.find(node => node.folderType === 'bookmarks-bar') ?? roots[0];
         const destination = editing ? target.parentId : location ?? bar?.id;
         if (editing || [...parent.options].some(option => option.value === destination)) parent.value = destination;
-        get('nameLabel').textContent = tr('名称', 'Name');
-        get('urlLabel').textContent = tr('网址', 'URL');
-        get('parentLabel').textContent = tr('位置', 'Location');
-        get('cancel').textContent = tr('取消', 'Cancel');
+        get('nameLabel').textContent = copy.name;
+        get('urlLabel').textContent = copy.url;
+        get('parentLabel').textContent = copy.location;
+        get('cancel').textContent = copy.cancel;
         get('heading').textContent = title;
-        get('submit').textContent = tr('保存', 'Save');
+        get('submit').textContent = copy.save;
         name.value = editing ? target.title : '';
         url.value = editing ? target.url ?? '' : '';
         url.setCustomValidity('');
@@ -75,7 +77,7 @@ export function createManager(grid, folders, refresh) {
             const details = { title: editing ? name.value : name.value.trim() };
             if (isLink) {
                 if (!URL.canParse(url.value) || ['javascript:', 'data:', 'vbscript:'].includes(new URL(url.value).protocol)) {
-                    url.setCustomValidity(tr('请输入有效网址', 'Enter a valid URL'));
+                    url.setCustomValidity(copy.invalid);
                     url.reportValidity();
                     return;
                 }
@@ -113,12 +115,12 @@ export function createManager(grid, folders, refresh) {
         if (item && !editable(target)) return;
         event.preventDefault();
         const actions = item ? {
-            edit: tr('编辑', 'Edit'),
-            remove: tr('删除', 'Delete'),
+            edit: copy.edit,
+            remove: copy.delete,
         } : {
-            add: tr('添加收藏', 'Add bookmark'),
-            folder: tr('新建文件夹', 'New folder'),
-            sort: tr('按名称排序', 'Sort by name'),
+            add: copy.add,
+            folder: copy.folder,
+            sort: copy.sort,
         };
         commands(event, Object.entries(actions).map(([action, title]) => [action, title, () => {
             if (action === 'remove') return run(() => removeBookmark(target));
@@ -152,7 +154,6 @@ export function createManager(grid, folders, refresh) {
             roots.find(node => node.folderType === 'bookmarks-bar') ?? roots[0];
         if (!parent || parent.unmodifiable || dragged.excluded.has(parent.id)) return;
 
-        // Only compare siblings in this panel. System folders cannot be sorting anchors.
         const cells = [];
         for (const el of container.querySelectorAll(':scope > .bookmark-tile')) {
             const node = index.get(el.dataset.id);

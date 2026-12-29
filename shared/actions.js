@@ -52,10 +52,10 @@ function show(message) {
                     });
                     if (active !== batch) return;
                     if (!active.steps.length) batch = null;
-                    show(tr('已撤销', 'Undone'));
+                    show(copy.undone);
                 } catch (error) {
                     console.error(error);
-                    if (active === batch) notify(copy.undoFailed);
+                    if (active === batch) show(copy.undoFailed);
                 } finally {
                     running = false;
                 }
@@ -67,7 +67,7 @@ function show(message) {
     timer = setTimeout(() => { batch = null; el.hidden = true; }, batch ? 12000 : 4500);
 }
 
-export function report(error, message = tr('操作失败，请重试。', 'Operation failed. Try again.')) {
+export function report(error, message = bookmarkMessages[tr('zh', 'en')].operationFailed) {
     console.error(error);
     notify(message);
 }

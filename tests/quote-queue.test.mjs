@@ -58,6 +58,24 @@ test('a cached entry renders offline without waiting on a live request', async t
     assert.equal(await open().take(), null);
 });
 
+test('empty queue stops waiting when all refill attempts fail', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    const onChanged = event();
+    let requested = 0;
+    let started;
+    const ready = new Promise(resolve => { started = resolve; });
+    globalThis.chrome = {
+        storage: { onChanged },
+        runtime: { sendMessage: async () => { requested++; } },
+    };
+    t.after(() => { delete globalThis.chrome; });
+    const result = loadQuote(signal, { quoteItems: [source] }, undefined, started);
+    await ready;
+    t.mock.timers.tick(30000);
+    assert.equal(await result, null);
+    assert.ok(requested > 1);
+});
+
 test('only item changes invalidate the entire queue and reject late writes', async t => {
     const { saveSetting } = await import('../shared/settings.js');
     const { storage, open } = device();

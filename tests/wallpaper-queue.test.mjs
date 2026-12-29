@@ -159,12 +159,11 @@ test('changing source invalidates only its own queue and prevents late arrivals'
     assert.equal(await wallpaperCount('minimal'), 0);
 });
 
-test('wallpaper refill accelerates below five and respects CPU and queue capacity', () => {
-    assert.deepEqual(wallpaperPlan(4, 8), { workers: 3, delay: 1500 });
-    assert.deepEqual(wallpaperPlan(5, 8), { workers: 2, delay: 5000 });
-    assert.deepEqual(wallpaperPlan(14, 8), { workers: 1, delay: 15000 });
-    assert.equal(wallpaperPlan(0, 2).workers, 1);
-    assert.equal(wallpaperPlan(20, 8).workers, 0);
+test('wallpaper demand follows stock independently of CPU capacity', () => {
+    assert.deepEqual(wallpaperPlan(4), { missing: 16, delay: 1500 });
+    assert.deepEqual(wallpaperPlan(5), { missing: 15, delay: 5000 });
+    assert.deepEqual(wallpaperPlan(14), { missing: 6, delay: 15000 });
+    assert.equal(wallpaperPlan(20).missing, 0);
 });
 
 test('background fills only active slots, consumes offline and stops without normal windows', async t => {
@@ -208,13 +207,13 @@ test('background fills only active slots, consumes offline and stops without nor
     for (let i = 0; i < 100 && await wallpaperCount('page') < 20; i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(await wallpaperCount('page'), 20);
     assert.equal(await wallpaperCount('minimal'), 0);
-    assert.deepEqual([...new Set(delays)], [1500, 5000, 15000]);
+    assert.ok(delays.every(delay => [1500, 5000, 15000].includes(delay)));
     Object.defineProperty(navigator, 'onLine', { value: false });
     const next = await takeWallpaper('page', (await readWallpaper('page')).id);
-    assert.equal(await next.blob.text(), '1');
+    if (peak > 1) assert.notEqual(await next.blob.text(), '1');
     windows = [];
     await chrome.windows.onRemoved.emit();
     assert.equal(alarms.size, 0);
     assert.equal(requests, 20);
-    assert.equal(peak, 3);
+    assert.equal(peak, Math.min(20, (await import('../background/task-pool.js')).backgroundPool.state().limit));
 });

@@ -2,7 +2,7 @@ import { resetDatabase } from './test-db.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { changeBookmark, sortFolder, removeBookmark } from '../bookmarks/bookmark-changes.js';
-import { checkable, bookmarkLinks, duplicates, scanConcurrency, checkLink } from '../bookmarks/bookmark-tools.js';
+import { checkable, bookmarkLinks, duplicates, checkLink } from '../bookmarks/bookmark-tools.js';
 import { createServer } from 'node:http';
 import { flatten } from '../bookmarks/tree.js';
 import { updateHealth, eligibleSources, refillDelay } from '../quotes/source-health.js';
@@ -163,12 +163,22 @@ test('link checks follow redirects to success, HTTP errors, GET-only pages and l
     await assert.rejects(checkLink(base + '/loop', signal), TypeError);
 });
 
-test('link checks use available logical cores up to the number of targets', () => {
-    assert.equal(scanConcurrency(100, 16), 16);
-    assert.equal(scanConcurrency(2, 16), 2);
-    assert.equal(scanConcurrency(0, 8), 0);
-    assert.equal(scanConcurrency(10, 1), 1);
-    assert.equal(scanConcurrency(10, 0), 3);
+test('a rejected HEAD can still be a working GET', async () => {
+    assert.equal(await checkLink('https://example.org/', new AbortController().signal,
+        async (_, { method }) => new Response(null, { status: method === 'HEAD' ? 403 : 200 })), null);
+});
+
+test('an interrupted folder restore resumes without duplicate ancestors', async () => {
+    const { api, item, bar } = library();
+    const undo = await removeBookmark(item('f'));
+    const create = api.create;
+    api.create = row => row.url ? Promise.reject(Error('failed')) : create(row);
+    await assert.rejects(undo(), /failed/);
+    api.create = create;
+    await undo();
+    assert.equal(bar.children.length, 3);
+    assert.equal(bar.children[2].children.length, 1);
+    assert.equal(bar.children[2].children[0].children.length, 1);
 });
 
 test('duplicate reports include paths and link checks exclude private and non-HTTPS targets', () => {

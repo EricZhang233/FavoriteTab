@@ -106,7 +106,7 @@ export async function restoreImages(images, merge) {
         const current = await readWallpaper(slot);
         if (merge && (current || await readPendingApi(slot) || await readWallpaperApiDismissed(slot))) continue;
         if (image?.autoFocus) Object.assign(image, await detectHeader(image.blob));
-        if (!await saveWallpaper(slot, image, current?.id, true)) throw Error('changed');
+        if (!await saveWallpaper(slot, image, current?.id ?? null, true)) throw Error('changed');
         if (pending) await savePendingApi(slot, pending.api, pending.minutes);
         if (dismissed) await dismissWallpaperApi(slot);
         else await restoreWallpaperApiDefault(slot);

@@ -1,6 +1,7 @@
-import { tr, notify, report as reportError } from '../shared/actions.js';
+import { notify, report as reportError } from '../shared/actions.js';
 import { removeBookmark } from './bookmark-changes.js';
 import { bookmarkMessages } from '../shared/messages.js';
+import { pageTasks } from '../shared/page-tasks.js';
 
 export function bookmarkLinks(tree) {
     const links = [];
@@ -34,18 +35,14 @@ export function checkable(value) {
 export async function checkLink(url, signal, request = fetch) {
     const options = {
         redirect: 'follow', credentials: 'omit', referrerPolicy: 'no-referrer',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
     };
-    let response = await request(url, { ...options, method: 'HEAD' });
-    if ([405, 501].includes(response.status)) {
-        response = await request(url, { ...options, method: 'GET' });
-        await response.body?.cancel().catch(() => {});
-    }
+    const probe = method => request(url, { ...options, method, signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+    const head = await probe('HEAD').catch(() => null);
+    if (head?.ok) return null;
+    signal.throwIfAborted();
+    const response = await probe('GET');
+    await response.body?.cancel().catch(() => {});
     return response.ok ? null : response.status;
-}
-
-export function scanConcurrency(count, cores = navigator.hardwareConcurrency) {
-    return Math.min(count, Number.isInteger(cores) && cores > 0 ? cores : 3);
 }
 
 export function setupBookmarkTools(getSettings) {
@@ -62,7 +59,7 @@ export function setupBookmarkTools(getSettings) {
             if (current !== revision) return;
             if (checked) {
                 const groups = duplicates(links);
-                duplicateReport.textContent = tr('重复组数 ', 'Duplicate groups ') + groups.length;
+                duplicateReport.textContent = copy().groups + groups.length;
                 for (const group of groups) report(duplicateReport, group[0].url, group);
             }
             if (issues.size) {
@@ -77,7 +74,7 @@ export function setupBookmarkTools(getSettings) {
                 updateProgress(groups.size);
             }
         } catch (error) {
-            reportError(error, tr('读取收藏失败', 'Could not read bookmarks'));
+            reportError(error, copy().readError);
         }
     }
 
@@ -148,26 +145,25 @@ export function setupBookmarkTools(getSettings) {
                 const links = bookmarkLinks(await chrome.bookmarks.getTree());
                 const targets = new Set(links.filter(item => checkable(item.url)).map(item => item.url));
                 if (!targets.size) {
-                    status.textContent = tr('没有符合条件的网址', 'No eligible URLs');
+                    status.textContent = copy().noUrls;
                     return;
                 }
                 pending = [...targets];
-                button.textContent = tr('开始检查', 'Start checking');
-                status.textContent = tr('待检查 ', 'Eligible ') + pending.length +
-                    tr(' 个网址。', ' URLs.');
+                button.textContent = copy().start;
+                status.textContent = copy().eligible(pending.length);
                 return;
-            } catch { status.textContent = tr('读取收藏失败', 'Could not read bookmarks'); return; }
+            } catch { status.textContent = copy().readError; return; }
         }
         scan = new AbortController();
         const { signal } = scan;
         const targets = pending;
         pending = null;
-        button.textContent = tr('停止', 'Stop');
+        button.textContent = copy().stop;
         let done = 0;
         const total = targets.length;
         updateProgress = (failed = issues.size) => {
-            status.textContent = done + ' / ' + total + tr(' · 待复核 ', ' · Review ') + failed +
-                (signal.aborted ? tr(' · 已停止', ' · Stopped') : '');
+            status.textContent = done + ' / ' + total + copy().review + failed +
+                (signal.aborted ? copy().stopped : '');
         };
         try {
             const live = new Map();
@@ -177,32 +173,27 @@ export function setupBookmarkTools(getSettings) {
             }
             const links = targets.filter(url => live.has(url));
             done = total - links.length;
-            let cursor = 0;
-            async function worker() {
-                while (!signal.aborted && cursor < links.length) {
-                    const url = links[cursor++];
-                    let issue;
-                    try {
-                        const code = await checkLink(url, signal);
-                        if (code !== null) issue = copy().unreachable + ' · HTTP ' + code;
-                    } catch {
-                        if (signal.aborted) return;
-                        issue = copy().unreachable;
-                    }
-                    if (issue) {
-                        issues.set(url, issue);
-                        report(output, issue + ' · ' + url, live.get(url));
-                    }
-                    done++;
-                    updateProgress();
+            await pageTasks('links', links, async url => {
+                let issue;
+                try {
+                    const code = await checkLink(url, signal);
+                    if (code !== null) issue = copy().unreachable + ' · HTTP ' + code;
+                } catch {
+                    if (signal.aborted) return;
+                    issue = copy().unreachable;
                 }
-            }
-            await Promise.all(Array.from({ length: scanConcurrency(links.length) }, worker));
+                if (issue) {
+                    issues.set(url, issue);
+                    report(output, issue + ' · ' + url, live.get(url));
+                }
+                done++;
+                updateProgress();
+            }, signal);
             updateProgress();
-        } catch { status.textContent = tr('检查失败，请检查站点权限。', 'Check failed. Review site access.'); }
+        } catch { status.textContent = copy().checkError; }
         finally {
             scan = null;
-            button.textContent = tr('检查链接', 'Check links');
+            button.textContent = copy().check;
             if (issues.size) await refreshReports();
         }
     };

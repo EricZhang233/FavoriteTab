@@ -1,6 +1,6 @@
 import { setupModePreview } from '../shared/home-mode.js';
 import { saveSetting, localDefaults } from '../shared/settings.js';
-import { messages } from '../shared/messages.js';
+import { messages, historyMessages } from '../shared/messages.js';
 
 const panel = document.querySelector('#preferences');
 setupModePreview(panel.querySelector('#minimalMode'));
@@ -37,7 +37,7 @@ for (const control of controls) {
             await saveSetting(mode ? control.name : control.id, value);
         } catch {
             renderPreferences(current);
-            status.textContent = current.userLang === 'zh' ? '设置保存失败' : 'Could not save settings';
+            status.textContent = historyMessages[current.userLang].saveError;
         } finally {
             group.disabled = false;
         }

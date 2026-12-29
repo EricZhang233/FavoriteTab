@@ -18,7 +18,6 @@ export async function recordShown({ text, source }, provider, sourceId) {
     await pulse('quoteRecentChanged');
 }
 
-// A background tab may be discarded before the user ever sees its quote.
 export function whenShown(signal, callback, page = document) {
     function check() {
         if (signal.aborted || page.hidden) return;

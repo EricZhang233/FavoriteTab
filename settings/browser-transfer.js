@@ -1,3 +1,4 @@
+import { transferText as s } from '../shared/transfer-messages.js';
 import { bookmarkHtml, parseBookmarks, bookmarkPlan, bookmarkStats, importBookmarks } from '../bookmarks/transfer.js';
 import { historyArchive, historyPlan, importHistory } from '../history/transfer.js';
 
@@ -17,8 +18,7 @@ export function setupBrowserTransfer(get, tr, download) {
             status.textContent = '';
         }
         function summary(total, skipped, removed = 0) {
-            return tr('新增 ' + total + ' · 跳过 ' + skipped + ' · 移除 ' + removed,
-                'Add ' + total + ' · Skip ' + skipped + ' · Remove ' + removed);
+            return tr(...s.summary(total, skipped, removed));
         }
         function refresh() {
             if (!plan) return;
@@ -35,9 +35,7 @@ export function setupBrowserTransfer(get, tr, download) {
             stats = bookmarkStats(selected, replace);
             conflicts.querySelector('[value=replace]').disabled = !!plan.skipped;
             conflicts.querySelector('p').textContent = plan.skipped
-                ? tr('含不支持的网址，已禁用覆盖。', 'Unsupported URLs found. Replacement is disabled.')
-                : replace ? tr('所选位置的原有内容将被移除。', 'All previous contents of the selected locations will be removed.')
-                : tr('合并同名文件夹，跳过同一文件夹内已有的网址。', 'Merge matching folders and skip URLs already in the same folder.');
+                ? tr(...s.blocked) : tr(...(replace ? s.overwrite : s.merge));
             status.textContent = summary(stats.added, stats.skipped + plan.skipped, stats.removed);
             apply.disabled = !stats.added || (!conflicts.hidden && !mode) || (replace && !!plan.skipped);
         }
@@ -46,16 +44,16 @@ export function setupBrowserTransfer(get, tr, download) {
             written = 0;
             pick.disabled = save.disabled = apply.disabled = cancel.disabled = true;
             if (locations) locations.disabled = conflicts.disabled = true;
-            status.textContent = tr('处理中…', 'Working…');
+            status.textContent = tr(...s.working);
             let failed = false;
             try { await work(); }
             catch (error) {
                 failed = true;
+                written -= error.rolledBack ?? 0;
                 reset();
                 status.textContent = error.message === 'changed'
-                    ? tr('收藏已变化，请重新选择文件并确认。', 'Bookmarks changed. Select the file and review again.')
-                    : tr('操作失败，请检查文件或浏览器权限。', 'Failed. Check the file or browser permissions.');
-                if (written) status.textContent += tr(' 已写入 ', ' Already added: ') + written;
+                    ? tr(...s.changed) : tr(...s.failed);
+                if (written) status.textContent += tr(...s.saved) + written;
             } finally {
                 pick.disabled = save.disabled = cancel.disabled = false;
                 if (locations) locations.disabled = conflicts.disabled = false;
@@ -73,9 +71,9 @@ export function setupBrowserTransfer(get, tr, download) {
             reset();
             if (bookmarks) download(bookmarkHtml(await api.getTree()), 'FavoriteTab-bookmarks.html', 'text/html');
             else download(await historyArchive(api, n => {
-                status.textContent = tr('已读取 ', 'Visits read: ') + n;
+                status.textContent = tr(...s.visits) + n;
             }), 'FavoriteTab-history.json', 'application/json');
-            status.textContent = tr('已生成文件，请妥善保管。', 'File ready. Keep it private.');
+            status.textContent = tr(...s.ready);
         });
         input.onchange = () => {
             const file = input.files[0];
@@ -104,19 +102,18 @@ export function setupBrowserTransfer(get, tr, download) {
             });
         };
         apply.onclick = () => {
-            if (stats?.removed && !confirm(tr('覆盖所选位置将移除原有收藏和文件夹，无法撤销。继续吗？',
-                'Replace all bookmarks and folders in the selected locations? This cannot be undone.'))) return;
+            if (stats?.removed && !confirm(tr(...s.confirm))) return;
             return run('import', async () => {
                 const progress = () => {
                     written++;
-                    if (!(written % 50)) status.textContent = tr('已写入 ', 'Added: ') + written;
+                    if (!(written % 50)) status.textContent = tr(...s.added) + written;
                 };
                 if (bookmarks) await importBookmarks(api, stats, progress);
                 else await importHistory(api, plan.urls, progress);
                 const skipped = bookmarks ? stats.skipped + plan.skipped : plan.skipped + plan.urls.length - written;
                 const removed = stats?.removed;
                 reset();
-                status.textContent = tr('导入完成 · ', 'Imported · ') + summary(written, skipped, removed);
+                status.textContent = tr(...s.imported) + summary(written, skipped, removed);
             });
         };
     }

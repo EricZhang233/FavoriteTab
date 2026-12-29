@@ -1,4 +1,5 @@
 import { tr, report } from '../shared/actions.js';
+import { appearanceText as strings } from '../shared/messages.js';
 import { saveSetting } from '../shared/settings.js';
 import { slots, wallpaperApis, readPendingApi, savePendingApi, pan, position, detectHeader, readWallpaper, readWallpaperApiDismissed, dismissWallpaperApi, restoreWallpaperApiDefault, saveWallpaper, removeWallpaper, prepareWallpaper, fetchWallpaper } from './wallpapers.js';
 
@@ -33,8 +34,8 @@ function editor(slot) {
             node.dataset.en = en;
         };
         get('[for="header-dim"]').remove();
-        label('label:has(#header-ink) > span', '文字颜色', 'Text color');
-        label('label:has(#header-halo) > span', '卡片文字柔光', 'Card text halo');
+        label('label:has(#header-ink) > span', ...strings.color);
+        label('label:has(#header-halo) > span', ...strings.halo);
         hydrogen.closest('label').remove();
         for (const node of get('.header-options').querySelectorAll('[id], [for]')) {
             for (const attr of ['id', 'for']) {
@@ -103,9 +104,9 @@ function editor(slot) {
                 mode.value = pending.minutes ? 'interval' : 'open';
                 get('.interval').hidden = !pending.minutes;
                 online(true);
-                status.textContent = tr('图片尚未更新，按 Ctrl + Enter 重试。', 'Image not updated. Press Ctrl + Enter to retry.');
+                status.textContent = tr(...strings.retry);
             }
-        } catch { status.textContent = tr('无法读取壁纸。', 'Cannot read wallpaper.'); }
+        } catch { status.textContent = tr(...strings.read); }
     }
     async function work(task) {
         if (busy) return;
@@ -126,7 +127,7 @@ function editor(slot) {
         request?.abort();
         const controller = request = new AbortController();
         const run = async () => {
-            status.textContent = tr('正在读取图片…', 'Loading image…');
+            status.textContent = tr(...strings.loading);
             try {
                 const api = local ? '' : wallpaperApis(address.value).join('\n');
                 if (api) await savePendingApi(slot, api, mode.value === 'interval' ? interval.valueAsNumber : 0);
@@ -142,10 +143,10 @@ function editor(slot) {
                 await commit({ ...image, api, minutes, hydrogen: slot === 'header' && hydrogen.checked }, true);
             } catch (error) {
                 if (error.line && !controller.signal.aborted) {
-                    status.textContent = tr(`第 ${error.line} 行需要有效的 HTTPS 地址。`, `Enter a valid HTTPS URL on line ${error.line}.`);
+                    status.textContent = tr(...strings.invalid(error.line));
                     return;
                 }
-                if (!controller.signal.aborted) status.textContent = tr('无法读取图片，请检查格式、大小或接口地址。', 'Check the image format, size or API address.');
+                if (!controller.signal.aborted) status.textContent = tr(...strings.image);
             }
         };
         if (local) work(run);
@@ -206,7 +207,7 @@ function editor(slot) {
     };
     function validInterval() {
         if (mode.value !== 'interval' || (interval.checkValidity() && Number.isSafeInteger(interval.valueAsNumber))) return true;
-        status.textContent = tr('请输入正整数分钟数。', 'Enter a positive whole number of minutes.');
+        status.textContent = tr(...strings.interval);
         return false;
     }
     function saveInterval() {
@@ -275,19 +276,28 @@ function editor(slot) {
         writes = writes.then(async () => {
             if (id !== serial) return;
             try {
-                if (value) await saveWallpaper(slot, value, undefined, replace);
-                else await removeWallpaper(slot);
+                const expected = saved?.id ?? null;
+                if (value) value.id = crypto.randomUUID();
+                const ok = value ? await saveWallpaper(slot, value, expected, replace, value.id)
+                    : await removeWallpaper(slot, expected);
+                if (!ok) {
+                    dirty = false;
+                    saved = await readWallpaper(slot);
+                    show(saved);
+                    status.textContent = tr(...strings.conflict);
+                    return;
+                }
                 saved = value;
                 if (id !== serial || change !== revision) return;
                 if (!value) defaultDismissed = true;
                 if (replace) show(value);
                 dirty = !replace && (drag != null || address.value.trim() !== source);
-                status.textContent = value ? '' : tr('已移除', 'Removed');
+                status.textContent = value ? '' : tr(...strings.removed);
             } catch {
                 if (id !== serial || change !== revision) return;
                 dirty = false;
                 show(saved);
-                status.textContent = tr('保存失败，请检查存储空间。', 'Could not save. Check available storage.');
+                status.textContent = tr(...strings.save);
             }
         });
         return writes;
@@ -311,7 +321,7 @@ function editor(slot) {
     return settings => {
         panel.hidden = minimal !== settings.minimalMode;
         if (panel.hidden) return;
-        get('h2').textContent = minimal ? tr('壁纸', 'Wallpaper') : header ? tr('一言头图', 'Quote header') : tr('首页背景', 'Page background');
+        get('h2').textContent = tr(...strings[slot]);
         layout();
         load();
     };
@@ -367,7 +377,7 @@ export function setupPersonalization() {
     const height = document.getElementById('header-height');
     const value = () => height.value === height.min ? 0 : height.valueAsNumber;
     const displayHeight = () => {
-        const label = value() ? value() + ' px' : tr('自动', 'Auto');
+        const label = value() ? value() + ' px' : tr(...strings.auto);
         height.nextElementSibling.textContent = label;
         height.setAttribute('aria-valuetext', label);
     };
